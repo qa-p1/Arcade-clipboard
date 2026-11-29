@@ -261,6 +261,13 @@ jobs:
           expected="$(keytool -list -v -keystore "$ARCADE_ANDROID_KEYSTORE_FILE" -storepass "$ARCADE_ANDROID_KEYSTORE_PASSWORD" -alias "$ARCADE_ANDROID_KEY_ALIAS" | sed -n 's/^.*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f')"
           printf '%s\n' "$certs" | grep -q "certificate SHA-256 digest: $expected" || { echo "the APK isn't signed with the release key"; exit 1; }
           ! printf '%s\n' "$certs" | grep -q 'CN=Android Debug' || { echo 'the APK is signed with the debug key'; exit 1; }
+      # The checked, release-signed APK, so a phone can install the build of any main or pull request run.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Arcade-Clipboard-android-apk
+          path: App dev/Arcade-clipboard/apps/flutter_app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
 
   windows:
     name: Windows build and installer smoke (CI only, not a real desktop)
