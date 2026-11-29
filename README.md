@@ -77,7 +77,7 @@ With [Arcade Tools](https://github.com/qa-p1/Arcade-tools) 1.1 or later installe
 devices** in your file manager's right-click menu (Files, Dolphin, Caja, Nemo, Thunar and "Open With" on Linux, File
 Explorer on Windows, Finder's Quick Actions on macOS): the selected files join your encrypted history and sync to your
 paired devices without opening Clipboard. It takes up to 32 items, each file up to 16 MB, and runs in one click. The
-Arcade browser extension will offer it on images, links, selected text, pages and downloads when it ships. See Tools'
+Arcade browser extension offers it on images, links, selected text, pages and downloads ([Add it to your browser](https://github.com/qa-p1/Arcade-tools/blob/main/docs/user/everywhere.md#adding-arcade-to-your-browser)). See Tools'
 [Everywhere guide](https://github.com/qa-p1/Arcade-tools/blob/main/docs/user/everywhere.md) for pinning and defaults.
 
 ## Usage
