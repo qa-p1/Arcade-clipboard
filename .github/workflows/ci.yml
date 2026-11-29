@@ -202,6 +202,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      # Keeps Gradle's downloads (the Kotlin and Android Gradle plugins, dependencies): without it every run fetched
+      # them from Maven Central, and "429 Too Many Requests" failed the v1.1.0-rc.2 Release run. Saved only on main
+      # (Link spec §4), read everywhere.
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           flutter-version: '3.47.2'
