@@ -170,7 +170,7 @@ every Dart package into `data/flutter_assets/NOTICES.Z`. That file ships in the 
 - ctr 0.9.2 (MIT OR Apache-2.0) — https://github.com/RustCrypto/block-modes
 - ctutils 0.4.8 (Apache-2.0 OR MIT) — https://github.com/RustCrypto/utils
 - curve25519-dalek 4.1.3 (BSD-3-Clause) — https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek
-- curve25519-dalek 5.0.0 (BSD-3-Clause) — https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek
+- curve25519-dalek 5.1.0 (BSD-3-Clause) — https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek
 - curve25519-dalek-derive 0.1.1 (MIT/Apache-2.0) — https://github.com/dalek-cryptography/curve25519-dalek
 - dart-sys 4.1.5 (MIT OR Apache-2.0) — https://github.com/dart-sys/dart-sys
 - dashmap 5.5.3 (MIT) — https://github.com/xacrimon/dashmap
@@ -5125,11 +5125,12 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 72. Used by curve25519-dalek 5.0.0
+### 72. Used by curve25519-dalek 5.1.0
 
 ```text
 Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
 Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are

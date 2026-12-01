@@ -15,6 +15,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 ### Changed
 - Arcade Link 1.1.4 (from 1.1.1).
 
+### Security
+- curve25519-dalek 5.1.0 (RUSTSEC-2026-0620, a wrong result on the AVX-512 backend). The older 4.1.3 copy that
+  ed25519-dalek and snow still need has no fixed release; it reaches that backend only in nightly builds, and Clipboard
+  builds on stable.
+
 ## [1.1.1] - 2026-11-28
 
 ### Changed
