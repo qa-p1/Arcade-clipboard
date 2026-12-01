@@ -65,7 +65,7 @@ fn main() {
         eprintln!("arcade-clipboard: the Flutter bundle is missing beside the launcher");
         std::process::exit(1);
     };
-    let error = std::process::Command::new(app).args(&argv[1..]).exec();
+    let error = arcade_link::process::command(app).args(&argv[1..]).exec();
     eprintln!("arcade-clipboard: {error}");
     std::process::exit(1);
 }

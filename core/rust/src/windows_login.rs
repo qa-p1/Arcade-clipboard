@@ -140,19 +140,16 @@ pub(crate) fn set_current(on: bool) -> io::Result<()> {
 
 #[cfg(target_os = "windows")]
 fn write_shortcut(path: &Path, executable: &Path) -> io::Result<()> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let output = std::process::Command::new("powershell.exe")
+    let output = arcade_link::process::command("powershell.exe")
         .args([
             "-NoProfile",
             "-NonInteractive",
             "-Command",
             &shortcut_script(path, executable),
         ])
-        .creation_flags(CREATE_NO_WINDOW)
         .output()?;
     if output.status.success() {
         Ok(())
