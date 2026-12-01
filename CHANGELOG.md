@@ -16,9 +16,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Arcade Link 1.1.4 (from 1.1.1).
 
 ### Security
+- snow 0.10.3 (RUSTSEC-2026-0626: a tampered handshake message could stop a device link from being made). Device
+  sync's encryption is unchanged; snow now also uses the fixed curve25519-dalek below.
 - curve25519-dalek 5.1.0 (RUSTSEC-2026-0620, a wrong result on the AVX-512 backend). The older 4.1.3 copy that
-  ed25519-dalek and snow still need has no fixed release; it reaches that backend only in nightly builds, and Clipboard
-  builds on stable.
+  ed25519-dalek still needs has no fixed release; it reaches that backend only in nightly builds, and Clipboard builds
+  on stable.
 
 ## [1.1.1] - 2026-11-28
 
