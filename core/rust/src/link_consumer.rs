@@ -16,7 +16,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -696,7 +696,7 @@ fn one_shot(
     cancel: &AtomicBool,
     deadline: Instant,
 ) -> Result<InvokeResult, LinkError> {
-    let mut child = Command::new(&manifest.executable)
+    let mut child = arcade_link::process::command(&manifest.executable)
         .args(manifest.launch.invoke.as_deref().unwrap_or_default())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -793,11 +793,11 @@ pub(crate) fn open_releases(app: &str) -> Result<Value, LinkError> {
     let url = Catalog::load(&Locations::discover()).releases_url(app);
     let url = url.as_str();
     #[cfg(target_os = "linux")]
-    let child = Command::new("xdg-open").arg(url).spawn();
+    let child = arcade_link::process::command("xdg-open").arg(url).spawn();
     #[cfg(target_os = "macos")]
-    let child = Command::new("open").arg(url).spawn();
+    let child = arcade_link::process::command("open").arg(url).spawn();
     #[cfg(target_os = "windows")]
-    let child = Command::new("rundll32.exe")
+    let child = arcade_link::process::command("rundll32.exe")
         .args(["url.dll,FileProtocolHandler", url])
         .spawn();
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]

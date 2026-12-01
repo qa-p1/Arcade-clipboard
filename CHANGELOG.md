@@ -5,6 +5,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-01
+
+### Fixed
+- On Windows, an Arcade app that Clipboard starts to run an action on an item no longer opens a console window. Every
+  program Clipboard starts now goes through Arcade Link's starter, which starts it without one, and a build check
+  rejects any that doesn't.
+
+### Changed
+- Arcade Link 1.1.4 (from 1.1.1).
+
 ## [1.1.1] - 2026-11-28
 
 ### Changed

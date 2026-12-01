@@ -302,7 +302,7 @@ pub fn integration_status(environment: &Environment) -> io::Result<install::Inte
 /// Quits the running copy, then removes what the receipt lists.
 fn quit_running_instance() {
     if let Some(app) = bundled_app() {
-        let _ = std::process::Command::new(app)
+        let _ = arcade_link::process::command(app)
             .arg("--quit")
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
