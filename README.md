@@ -11,6 +11,8 @@
   <a href="https://github.com/qa-p1/Arcade-clipboard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/qa-p1/Arcade-clipboard/ci.yml?branch=main&label=CI" alt="CI status"></a>
 </p>
 
+> **A note from the owner:** I build and use these apps on Linux, mostly on Hyprland, and that's where they work perfectly. They're published for Windows and macOS too, but I barely test those. If something doesn't work on your OS, contributions are welcome.
+
 ---
 
 Arcade Clipboard keeps an encrypted copy history in sync across your own devices. Copy on one device, then open the picker on another to find and paste that clip. There is no account or cloud clipboard server: devices pair with a QR code and find each other on the local network, or through an optional relay you run.
