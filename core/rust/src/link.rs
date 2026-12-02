@@ -844,6 +844,30 @@ fn menu_items(paused: bool) -> Vec<MenuItem> {
     }]
 }
 
+/// Clipboard's event when you pin a clip: `{text}` or `{url}`. Box's Flows can start on it.
+pub const CLIP_PINNED: &str = "clip.pinned";
+
+/// What a pinned clip's event says: its link or its text. Pictures and files say nothing yet.
+pub fn pinned_event(item: &crate::model::WireItem) -> Option<Value> {
+    if item.text.trim().is_empty() {
+        return None;
+    }
+    match item.kind.as_str() {
+        "url" => Some(json!({ "url": item.text })),
+        "text" | "rich_text" => Some(json!({ "text": item.text })),
+        _ => None,
+    }
+}
+
+/// Tells apps following Clipboard (Box's Flows) that something happened. Nothing is sent while the Link is off or
+/// nothing listens.
+pub fn publish_event(event: &str, data: Value) {
+    let presence = slot().lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(presence) = presence {
+        presence.publish_event(event, data);
+    }
+}
+
 fn manifest_document(
     settings: &LinkSettings,
     paused: bool,
@@ -857,6 +881,11 @@ fn manifest_document(
             version: env!("CARGO_PKG_VERSION").into(),
         }),
         install: Some(install_method(locations)),
+        events: vec![arcade_link::manifest::EventInfo {
+            id: CLIP_PINNED.into(),
+            title: "A clip is pinned".into(),
+            gives: Some("text/plain".into()),
+        }],
         ..ManifestAdditions::default()
     };
     ManifestDocument {
@@ -1242,6 +1271,34 @@ pub unsafe extern "C" fn arcade_clipboard_free_string(line: *mut std::ffi::c_cha
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_pinned_clip_announces_its_link_or_text() {
+        let clip = |kind: &str, text: &str| crate::model::WireItem {
+            protocol_version: 1,
+            id: "c".into(),
+            origin_device: "d".into(),
+            sender_sequence: 1,
+            source_name: "Desktop".into(),
+            created_at: 0,
+            expires_at: 0,
+            text: text.into(),
+            kind: kind.into(),
+            content_hash: String::new(),
+            origin_signature: String::new(),
+            representations: Vec::new(),
+        };
+        assert_eq!(
+            super::pinned_event(&clip("url", "https://example.com")),
+            Some(serde_json::json!({"url": "https://example.com"}))
+        );
+        assert_eq!(
+            super::pinned_event(&clip("text", "hello")),
+            Some(serde_json::json!({"text": "hello"}))
+        );
+        assert_eq!(super::pinned_event(&clip("image", "photo.png")), None);
+        assert_eq!(super::pinned_event(&clip("text", "  ")), None);
+    }
 
     #[test]
     fn the_runner_prints_the_saved_link_settings_without_the_engine() {

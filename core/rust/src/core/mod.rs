@@ -527,11 +527,16 @@ impl Core {
             };
             crypto::sign_pin(&state.identity.static_private, &mut update)?;
             state.store.apply_pin(&update)?;
-            update
+            let pinned_clip = if pinned { state.store.item(id)? } else { None };
+            (update, pinned_clip)
         };
+        let (update, pinned_clip) = update;
         self.touch();
         self.broadcast(WireMessage::PinUpdate { state: update }, None)
             .await?;
+        if let Some(data) = pinned_clip.as_ref().and_then(crate::link::pinned_event) {
+            crate::link::publish_event(crate::link::CLIP_PINNED, data);
+        }
         Ok(true)
     }
 
