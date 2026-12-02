@@ -527,16 +527,25 @@ impl Core {
             };
             crypto::sign_pin(&state.identity.static_private, &mut update)?;
             state.store.apply_pin(&update)?;
-            let pinned_clip = if pinned { state.store.item(id)? } else { None };
+            // Desktop only: phones have no Arcade Link to announce it on.
+            let pinned_clip = if pinned && cfg!(not(any(target_os = "android", target_os = "ios")))
+            {
+                state.store.item(id)?
+            } else {
+                None
+            };
             (update, pinned_clip)
         };
         let (update, pinned_clip) = update;
         self.touch();
         self.broadcast(WireMessage::PinUpdate { state: update }, None)
             .await?;
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         if let Some(data) = pinned_clip.as_ref().and_then(crate::link::pinned_event) {
             crate::link::publish_event(crate::link::CLIP_PINNED, data);
         }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let _ = pinned_clip;
         Ok(true)
     }
 
