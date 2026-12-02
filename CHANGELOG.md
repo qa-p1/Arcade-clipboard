@@ -5,6 +5,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-02
+
+### Added
+- Box flows can start when you pin a clip. Pinning a text or link clip tells Arcade Box what it holds, so a flow set
+  to "When a clip is pinned" runs on it. Nothing is sent while Clipboard's Link is off, and only to apps that asked to
+  hear it. Needs Arcade Link 1.2.0.
+
 ## [1.1.2] - 2026-12-01
 
 ### Fixed
