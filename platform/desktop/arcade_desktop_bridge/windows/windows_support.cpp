@@ -224,13 +224,21 @@ void AppendFormat(List* formats, const char* mime, std::vector<uint8_t> bytes) {
   formats->push_back(Value(std::move(value)));
 }
 
+bool OpenClipboardWithRetry(HWND window) {
+  for (int attempt = 0; attempt < 10; ++attempt) {
+    if (OpenClipboard(window)) return true;
+    Sleep(10);
+  }
+  return false;
+}
+
 Value ReadClipboard(HWND window) {
   List formats;
   List files;
   bool sensitive = false;
   std::vector<uint8_t> image;
   std::vector<uint8_t> dib;
-  if (OpenClipboard(window)) {
+  if (OpenClipboardWithRetry(window)) {
     sensitive = IsClipboardFormatAvailable(RegisterClipboardFormatW(L"ExcludeClipboardContentFromMonitorProcessing")) != FALSE;
     const auto history = ClipboardBytes(RegisterClipboardFormatW(L"CanIncludeInClipboardHistory"));
     if (history.size() >= sizeof(DWORD)) {
@@ -322,7 +330,7 @@ bool WriteClipboard(HWND window, const Map& arguments) {
       if (path == nullptr) continue;
       const auto wide = Wide(*path);
       const DWORD attributes = GetFileAttributesW(wide.c_str());
-      if (wide.empty() || wide.size() > 32767 || attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) continue;
+      if (wide.empty() || wide.size() > 32767 || attributes == INVALID_FILE_ATTRIBUTES) continue;
       paths += wide;
       paths.push_back(L'\0');
     }
@@ -337,7 +345,7 @@ bool WriteClipboard(HWND window, const Map& arguments) {
       prepared.emplace_back(CF_HDROP, std::move(bytes));
     }
   }
-  if (prepared.empty() || !OpenClipboard(window)) return false;
+  if (prepared.empty() || !OpenClipboardWithRetry(window)) return false;
   bool success = EmptyClipboard() != FALSE;
   if (success) {
     bool stored = false;
@@ -441,6 +449,10 @@ bool WindowsSupport::SetTrayHosted(bool hosted) {
 }
 
 std::optional<LRESULT> WindowsSupport::WindowProc(HWND window, UINT message, WPARAM, LPARAM lparam) {
+  if (window_ == nullptr && registrar_->GetView() != nullptr) {
+    window_ = GetAncestor(registrar_->GetView()->GetNativeWindow(), GA_ROOT);
+    if (window_ != nullptr) AddClipboardFormatListener(window_);
+  }
   if (window != window_) return std::nullopt;
   if (message == WM_SETTINGCHANGE && background_ && lparam != 0 &&
       wcscmp(reinterpret_cast<const wchar_t*>(lparam), L"ImmersiveColorSet") == 0) {
