@@ -1168,11 +1168,11 @@ pub(crate) fn status_line() -> Value {
     })
 }
 
-/// `--status` for the Linux runner's `main()`, which answers it before GTK and
-/// the Flutter engine start (CB-5). Returns the line `status_line` prints,
+/// `--status` for the desktop runner's `main()`, which answers it before the
+/// Flutter engine starts (CB-5). Returns the line `status_line` prints,
 /// without the newline, for `arcade_clipboard_free_string`; null if it could
 /// not be read, and the runner then asks through the engine as before.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn arcade_clipboard_status_line() -> *mut std::ffi::c_char {
     std::panic::catch_unwind(|| serde_json::to_string(&status_line()).ok())
@@ -1182,16 +1182,49 @@ pub extern "C" fn arcade_clipboard_status_line() -> *mut std::ffi::c_char {
         .map_or(std::ptr::null_mut(), std::ffi::CString::into_raw)
 }
 
-/// `--restart` for the Linux runner's `main()`, which answers it before GTK
-/// and the Flutter engine start, as it does `--status`: asks the running
-/// instance to restart over the Link. Returns 0 when one answered, 1 when
-/// none is running and -1 if the call could not be made (the runner then
-/// asks through the engine as before).
-#[cfg(target_os = "linux")]
+/// `--restart` for the desktop runner's `main()`, which answers it before the
+/// Flutter engine starts, as it does `--status`: asks the running instance to
+/// restart over the Link. Returns 0 when one answered, 1 when none is running
+/// and -1 if the call could not be made.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn arcade_clipboard_restart_running() -> std::ffi::c_int {
     std::panic::catch_unwind(|| call_running("app.restart", json!({ "mode": "normal" })))
         .map_or(-1, |answered| i32::from(!answered))
+}
+
+/// `--quit` for the desktop runner's `main()`, answered before the Flutter
+/// engine starts: asks the running instance to quit over the Link. Returns 0
+/// on completion (whether an instance was running or not) and -1 on panic.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn arcade_clipboard_quit_running() -> std::ffi::c_int {
+    std::panic::catch_unwind(|| {
+        let _ = quit_running();
+    })
+    .map_or(-1, |()| 0)
+}
+
+/// `--integration-status` for the desktop runner's `main()`, answered before
+/// the Flutter engine starts. Returns pretty-printed JSON for
+/// `arcade_clipboard_free_string`, or null on error.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn arcade_clipboard_install_status_json() -> *mut std::ffi::c_char {
+    std::panic::catch_unwind(|| {
+        let environment = arcade_link::install::Environment::discover().ok()?;
+        let status = arcade_link::install::integration_status(
+            &environment,
+            arcade_link::ids::CLIPBOARD,
+            &std::env::var("SHELL").unwrap_or_default(),
+        )
+        .ok()?;
+        serde_json::to_string_pretty(&status).ok()
+    })
+    .ok()
+    .flatten()
+    .and_then(|text| std::ffi::CString::new(text).ok())
+    .map_or(std::ptr::null_mut(), std::ffi::CString::into_raw)
 }
 
 /// `--arcade-manifest` for the Linux runner's `main()`, answered before GTK and the Flutter engine start, so it
@@ -1244,7 +1277,7 @@ pub fn printed_manifest_text() -> Option<String> {
 
 /// The runner's `--arcade-manifest`: the text `printed_manifest_text` returns, for `arcade_clipboard_free_string`;
 /// null when it has no answer and the engine path answers instead.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn arcade_clipboard_manifest_json() -> *mut std::ffi::c_char {
     std::panic::catch_unwind(printed_manifest_text)
@@ -1254,13 +1287,14 @@ pub extern "C" fn arcade_clipboard_manifest_json() -> *mut std::ffi::c_char {
         .map_or(std::ptr::null_mut(), std::ffi::CString::into_raw)
 }
 
-/// Frees a string returned by `arcade_clipboard_status_line` or `arcade_clipboard_manifest_json`.
+/// Frees a string returned by `arcade_clipboard_status_line`,
+/// `arcade_clipboard_manifest_json`, or `arcade_clipboard_install_status_json`.
 ///
 /// # Safety
 ///
-/// `line` must be null or a pointer `arcade_clipboard_status_line` returned
-/// that has not been freed yet.
-#[cfg(target_os = "linux")]
+/// `line` must be null or a pointer returned by one of those functions that
+/// has not been freed yet.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn arcade_clipboard_free_string(line: *mut std::ffi::c_char) {
     if !line.is_null() {
@@ -1514,14 +1548,14 @@ mod tests {
     }
 
     /// The two C ABI tests below point `ARCADE_HOME` at their own folder.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     static ABI_ENV: Mutex<()> = Mutex::new(());
 
     /// A Link server that only knows `app.restart`, which it counts.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     struct RestartCounter(Arc<AtomicU64>);
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     impl Handler for RestartCounter {
         fn methods(&self) -> Vec<String> {
             vec!["app.restart".into()]
@@ -1539,7 +1573,7 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     #[test]
     fn the_runner_restarts_the_running_instance_through_the_c_abi() {
         let _env = ABI_ENV.lock().unwrap_or_else(|e| e.into_inner());
@@ -1575,7 +1609,7 @@ mod tests {
         assert_eq!(restarts.load(Ordering::SeqCst), 1);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     #[test]
     fn the_runner_reads_status_through_the_c_abi() {
         let _env = ABI_ENV.lock().unwrap_or_else(|e| e.into_inner());

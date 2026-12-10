@@ -11,6 +11,21 @@ pub(crate) struct ProfileLock {
     _file: File,
 }
 
+fn is_lock_contention(error: &std::io::Error) -> bool {
+    if error.kind() == std::io::ErrorKind::WouldBlock {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        // ERROR_SHARING_VIOLATION (32) and ERROR_LOCK_VIOLATION (33) are
+        // returned by LockFileEx when another instance holds the profile lock.
+        if matches!(error.raw_os_error(), Some(32 | 33)) {
+            return true;
+        }
+    }
+    false
+}
+
 impl ProfileLock {
     pub(crate) fn acquire(directory: &Path) -> Result<Self, String> {
         let file = OpenOptions::new()
@@ -22,7 +37,7 @@ impl ProfileLock {
             .map_err(|_| "Could not open the clipboard profile lock".to_string())?;
         match file.try_lock_exclusive() {
             Ok(()) => Ok(Self { _file: file }),
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Err("This clipboard profile is already open. Close the other instance or use a different data folder.".into()),
+            Err(error) if is_lock_contention(&error) => Err("This clipboard profile is already open. Close the other instance or use a different data folder.".into()),
             Err(_) => Err("This filesystem cannot safely lock the clipboard profile".into()),
         }
     }
@@ -36,7 +51,11 @@ mod tests {
     fn concurrent_open_is_rejected_and_drop_releases_lock() {
         let directory = tempfile::tempdir().unwrap();
         let first = ProfileLock::acquire(directory.path()).unwrap();
-        assert!(ProfileLock::acquire(directory.path()).is_err());
+        let error = ProfileLock::acquire(directory.path()).err().unwrap();
+        assert!(
+            error.contains("already open"),
+            "expected 'already open' error, got: {error}"
+        );
         drop(first);
         assert!(ProfileLock::acquire(directory.path()).is_ok());
     }
