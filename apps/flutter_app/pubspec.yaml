@@ -1,7 +1,7 @@
 name: arcade_clipboard
 description: A calm, private clipboard mesh for your devices.
 publish_to: none
-version: 1.2.0+10
+version: 1.2.1+11
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

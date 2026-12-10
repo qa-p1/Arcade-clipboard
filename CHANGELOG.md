@@ -5,6 +5,15 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-11
+
+### Fixed
+- **Windows clipboard capture, hide-on-close, and tray activation.** `FlutterWindow::OnCreate()` now parents the Flutter view into the top-level window before registering plugins so `arcade_desktop_bridge` and `window_manager` attach to the real top-level HWND; automatic clipboard capture, tray clicks, taskbar theme updates, and hide-to-tray on close now work on Windows.
+- **Windows quick picker crash (`0xC0000005` in `window_manager_plugin.dll`).** `DesktopAdapter` now calls `windowManager.waitUntilReadyToShow()` on Windows during initialization so `window_manager`'s `ITaskbarList3` COM pointer is initialized before `--overlay` calls `setSkipTaskbar()`.
+- **Pre-onboarding `--overlay` / hotkey feedback and window title.** Opening the overlay before setup is complete now brings up the setup window, the Win32 window starts with the title `Arcade Clipboard` centered at `1000×680` within the monitor work area, and `--settings` no longer changes the title while still on setup.
+- **Native Windows CLI handling and idle memory trimming.** `--version`, `--help`, `--status`, `--arcade-manifest`, `--integration-status`, `--restart`, `--quit`, and unknown flags are handled natively before Flutter/Impeller initializes (with zero Impeller stderr noise and Windows usage name `clipboard`), `--background` and `--restart` stay hidden in the tray, and startup/hide timers trim the Windows heap and working set.
+- **Windows folder `CF_HDROP` write-back, lock contention, clipboard retry, and UIA.** Copied folders are preserved when writing `CF_HDROP` back to the Windows clipboard, `ProfileLock` recognizes Windows sharing/lock errors (`ERROR_SHARING_VIOLATION` / `ERROR_LOCK_VIOLATION`) as `"already open"`, `OpenClipboard` retries briefly on contention, and Windows semantics are enabled for UIA.
+
 ## [1.2.0] - 2026-12-02
 
 ### Added
