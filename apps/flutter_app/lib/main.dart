@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:arcade_desktop_bridge/arcade_desktop_bridge.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
 import 'app.dart';
@@ -28,6 +29,9 @@ void main(List<String> arguments) async {
   if ((Platform.isLinux || Platform.isWindows || Platform.isMacOS) &&
       await _forwardedToRunning(arguments)) {
     exit(0);
+  }
+  if (Platform.isWindows) {
+    SemanticsBinding.instance.ensureSemantics();
   }
   runApp(ArcadeApp(
       controller: AppController(

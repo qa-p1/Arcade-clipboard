@@ -1246,9 +1246,16 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> openOverlay() async {
     if (!_desktopReady ||
         _desktopCapabilities?.overlay == false ||
-        !hasMesh ||
         _overlayBusy ||
         _disposed) {
+      return;
+    }
+    if (!hasMesh) {
+      // Before first-run setup is complete, bring up the onboarding window so
+      // pressing the global shortcut or running --overlay gives visible feedback.
+      if (_linkPick == null) {
+        await _desktop.showMainWindow();
+      }
       return;
     }
     if (_overlayOpen) {

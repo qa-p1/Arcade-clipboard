@@ -354,6 +354,12 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
     _onOverlayRequested = onOverlayRequested;
 
     await windowManager.ensureInitialized();
+    if (Platform.isWindows) {
+      // window_manager on Windows only initializes its ITaskbarList3 COM
+      // pointer inside waitUntilReadyToShow(); calling setSkipTaskbar() before
+      // that dereferences a null pointer.
+      await windowManager.waitUntilReadyToShow();
+    }
     final native = await _bridge.capabilities();
     final detail = (native['detail'] as String?) ??
         'Clipboard capture and local copy are available.';

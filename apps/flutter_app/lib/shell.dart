@@ -43,7 +43,9 @@ class _AppHomeState extends State<_AppHome> {
 
   void _select(_Section section) {
     setState(() => _section = section);
-    unawaited(widget.controller.setPageTitle(_sectionTitle(section)));
+    if (widget.controller.hasMesh) {
+      unawaited(widget.controller.setPageTitle(_sectionTitle(section)));
+    }
   }
 
   static String _sectionTitle(_Section section) => switch (section) {
