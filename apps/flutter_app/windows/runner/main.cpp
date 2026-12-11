@@ -29,6 +29,14 @@ constexpr char kUsage[] =
     "  --arcade-manifest   Print the Arcade Link manifest\n"
     "  -h, --help          Print this help\n";
 
+bool IsRedirectedHandle(HANDLE handle) {
+  if (handle == nullptr || handle == INVALID_HANDLE_VALUE) {
+    return false;
+  }
+  const DWORD type = ::GetFileType(handle);
+  return type == FILE_TYPE_PIPE || type == FILE_TYPE_DISK;
+}
+
 bool WriteToStdHandle(DWORD std_handle, const std::string& text) {
   HANDLE handle = ::GetStdHandle(std_handle);
   if (handle == nullptr || handle == INVALID_HANDLE_VALUE) {
@@ -210,10 +218,24 @@ int TryHandleCliBeforeFlutter(const std::vector<std::string>& args) {
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  // Preserve redirected pipe/file handles across AttachConsole(), which
+  // otherwise overwrites STD_OUTPUT_HANDLE / STD_ERROR_HANDLE with CONOUT$
+  // when launched from a console host (e.g. Start-Process -RedirectStandardOutput).
+  const HANDLE inherited_stdout = ::GetStdHandle(STD_OUTPUT_HANDLE);
+  const HANDLE inherited_stderr = ::GetStdHandle(STD_ERROR_HANDLE);
+  const bool stdout_redirected = IsRedirectedHandle(inherited_stdout);
+  const bool stderr_redirected = IsRedirectedHandle(inherited_stderr);
+
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
     CreateAndAttachConsole();
+  }
+  if (stdout_redirected) {
+    ::SetStdHandle(STD_OUTPUT_HANDLE, inherited_stdout);
+  }
+  if (stderr_redirected) {
+    ::SetStdHandle(STD_ERROR_HANDLE, inherited_stderr);
   }
 
   std::vector<std::string> command_line_arguments =
