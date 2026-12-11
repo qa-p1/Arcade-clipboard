@@ -361,9 +361,9 @@ every Dart package into `data/flutter_assets/NOTICES.Z`. That file ships in the 
 - security-framework 2.11.1 (MIT OR Apache-2.0) — https://github.com/kornelski/rust-security-framework
 - security-framework 3.7.0 (MIT OR Apache-2.0) — https://github.com/kornelski/rust-security-framework
 - security-framework-sys 2.17.0 (MIT OR Apache-2.0) — https://github.com/kornelski/rust-security-framework
-- serde 1.0.229 (MIT OR Apache-2.0) — https://github.com/serde-rs/serde
-- serde_core 1.0.229 (MIT OR Apache-2.0) — https://github.com/serde-rs/serde
-- serde_derive 1.0.229 (MIT OR Apache-2.0) — https://github.com/serde-rs/serde
+- serde 1.0.230 (MIT OR Apache-2.0) — https://github.com/serde-rs/serde
+- serde_core 1.0.230 (MIT OR Apache-2.0) — https://github.com/serde-rs/serde
+- serde_derive 1.0.230 (MIT OR Apache-2.0) — https://github.com/serde-rs/serde
 - serde_json 1.0.154 (MIT OR Apache-2.0) — https://github.com/serde-rs/json
 - serde_repr 0.1.21 (MIT OR Apache-2.0) — https://github.com/dtolnay/serde-repr
 - serdect 0.4.3 (Apache-2.0 OR MIT) — https://github.com/RustCrypto/formats
@@ -985,7 +985,7 @@ AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
 OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### 5. Used by adler2 2.0.1, anyhow 1.0.104, async-channel 2.5.0, async-io 2.6.0, async-lock 3.4.2, async-process 2.5.0, async-recursion 1.1.1, async-signal 0.2.14, async-task 4.7.1, async-trait 0.1.92, atomic-waker 1.1.2, blocking 1.7.0, concurrent-queue 2.5.0, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, endi 1.1.1, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, flume 0.12.0, futures-lite 2.6.1, group 0.14.0, hermit-abi 0.5.3, itoa 1.0.18, linux-raw-sys 0.12.1, once_cell 1.21.4, ordered-stream 0.2.0, parking 2.2.1, pin-project-lite 0.2.17, piper 0.2.5, polling 3.11.0, portable-atomic 1.15.0, proc-macro-crate 3.5.0, proc-macro2 1.0.107, quote 1.0.47, rustix 1.1.6, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, serde_repr 0.1.21, syn 2.0.119, syn 3.0.6, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.26, wasi 0.11.1+wasi-snapshot-preview1, wasip2 1.0.4+wasi-0.2.12, wit-bindgen 0.57.1, xdg-home 1.3.0, zbus_names 3.0.0, zmij 1.0.23, zvariant_utils 2.1.0
+### 5. Used by adler2 2.0.1, anyhow 1.0.104, async-channel 2.5.0, async-io 2.6.0, async-lock 3.4.2, async-process 2.5.0, async-recursion 1.1.1, async-signal 0.2.14, async-task 4.7.1, async-trait 0.1.92, atomic-waker 1.1.2, blocking 1.7.0, concurrent-queue 2.5.0, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, endi 1.1.1, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, flume 0.12.0, futures-lite 2.6.1, group 0.14.0, hermit-abi 0.5.3, itoa 1.0.18, linux-raw-sys 0.12.1, once_cell 1.21.4, ordered-stream 0.2.0, parking 2.2.1, pin-project-lite 0.2.17, piper 0.2.5, polling 3.11.0, portable-atomic 1.15.0, proc-macro-crate 3.5.0, proc-macro2 1.0.107, quote 1.0.47, rustix 1.1.6, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.154, serde_repr 0.1.21, syn 2.0.119, syn 3.0.6, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.26, wasi 0.11.1+wasi-snapshot-preview1, wasip2 1.0.4+wasi-0.2.12, wit-bindgen 0.57.1, xdg-home 1.3.0, zbus_names 3.0.0, zmij 1.0.23, zvariant_utils 2.1.0
 
 ```text
 Permission is hereby granted, free of charge, to any
@@ -2064,7 +2064,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTI
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 19. Used by anyhow 1.0.104, Arcade Link v1.2.0 (b695832): installer and shortcut assets, design kit, Arcade icons, arcade_trim.h (vendored, see scripts/VENDORED), arcade-link 1.2.0, async-trait 0.1.92, constant_time_eq 0.4.2, itoa 1.0.18, libc 0.2.189, proc-macro2 1.0.107, quote 1.0.47, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, serde_repr 0.1.21, syn 2.0.119, syn 3.0.6, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.26
+### 19. Used by anyhow 1.0.104, Arcade Link v1.2.0 (b695832): installer and shortcut assets, design kit, Arcade icons, arcade_trim.h (vendored, see scripts/VENDORED), arcade-link 1.2.0, async-trait 0.1.92, constant_time_eq 0.4.2, itoa 1.0.18, libc 0.2.189, proc-macro2 1.0.107, quote 1.0.47, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.154, serde_repr 0.1.21, syn 2.0.119, syn 3.0.6, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.26
 
 ```text
                               Apache License
