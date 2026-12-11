@@ -77,12 +77,15 @@ Compositors without the data-control protocol, most notably GNOME, do not let ba
 
 The default shortcut is **Ctrl+Alt+V** (it was **Ctrl+Shift+Space** before 0.3.0; profiles from then keep theirs). Change it in **Settings → Shortcuts**. Shortcuts already taken by the compositor are reported as conflicts.
 
-The picker lists recent clips with the newest selected:
+The picker lists recent clips, pinned first, then by when each was copied or last pasted (a clip pasted often stays
+higher; the count stays on this device). The first clip is selected:
 
 | Key | Action |
 | --- | --- |
 | Up / Down, Home / End | Move the selection |
 | Typing | Search |
+| Tab / Shift+Tab, Ctrl+1…5 | Filter: All, Links, Code, Images, Files |
+| Space (empty search) | Preview the selected image, file or link in Arcade Look |
 | Enter or click | Paste the selected clip |
 | Escape | Close without pasting |
 

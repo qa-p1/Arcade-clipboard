@@ -158,6 +158,12 @@ class _SettingsPageState extends State<_SettingsPage> {
                       [Platform.isMacOS ? '⌘' : 'Ctrl', '↵'],
                       'Paste as plain text'
                     ),
+                    (['Tab'], 'Next filter'),
+                    (
+                      [Platform.isMacOS ? '⌘' : 'Ctrl', '1–5'],
+                      'Choose a filter'
+                    ),
+                    (['Space'], 'Preview in Arcade Look'),
                     (['Esc'], 'Close'),
                   ])
                     Row(mainAxisSize: MainAxisSize.min, children: [
@@ -234,6 +240,18 @@ class _SettingsPageState extends State<_SettingsPage> {
               variant: ArcadeButtonVariant.danger,
               onPressed: working ? null : _clearHistory),
         ),
+        if (desktop)
+          ArcadeRow(
+            title: 'Picker ranking',
+            subtitle:
+                'Clips you paste often rise in the quick picker. What you paste is counted on this computer only and is never synced.',
+            trailing: ArcadeButton(
+                label: 'Clear',
+                small: true,
+                onPressed: controller.ranking.isEmpty
+                    ? null
+                    : controller.clearPickerRanking),
+          ),
       ]),
       _sectionGap,
 

@@ -5,6 +5,29 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-11
+
+### Added
+- **The clip you want is near the top of the picker.** Pinned clips come first, then clips by when you copied or
+  last pasted them, and a clip you paste again and again stays above the ones copied shortly after it. A pasted clip
+  moves to the top, as a re-copied one already did. What you paste is counted on this computer only (in
+  `picker-ranking.json` in the data folder, clip ids and counts, no content); it is never synced to your other
+  devices. **Settings → Privacy → Picker ranking → Clear** forgets it. The History page keeps the order you copied
+  things in.
+- **Quick filters in the picker: All, Links, Code, Images, Files.** Press Tab and Shift+Tab to step through them, or
+  Ctrl+1 to Ctrl+5 (⌘1 to ⌘5 on macOS); the search keeps focus and the list doesn't move. Code catches snippets,
+  JSON and shell commands.
+- **Space previews the selected clip in Arcade Look** while the search is empty: images, files and links, when Look
+  is installed and Clipboard's Link is on. Elsewhere Space types a space as before. The hint bar shows it when it
+  applies.
+
+### Changed
+- The picker follows the Arcade motion spec: it fades in and scales up from 97 % over 160 ms once its window is on
+  screen, takes keys from its first frame, and doesn't animate at all when the system asks for reduced motion. Moving
+  the selection with the keyboard no longer animates the scroll.
+- Lists stop at their ends on Linux, Windows and macOS, without the overscroll stretch or the macOS bounce, as in
+  the other Arcade apps. Phones keep their own feel.
+
 ## [1.2.1] - 2026-12-11
 
 ### Fixed

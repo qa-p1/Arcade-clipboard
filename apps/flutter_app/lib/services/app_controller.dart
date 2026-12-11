@@ -11,6 +11,7 @@ import '../platform/desktop_adapter.dart';
 import '../platform/mobile_share_bridge.dart';
 import 'app_settings.dart';
 import 'clip_capture.dart';
+import 'clip_ranking.dart';
 import 'core_api.dart';
 import 'diagnostics.dart';
 import 'keyring_help.dart';
@@ -51,6 +52,13 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Bumped when the tray asks for the Settings page.
   final ValueNotifier<int> settingsRequests = ValueNotifier(0);
+
+  /// Whether the picker's window is on screen, so its entrance plays where
+  /// it can be seen.
+  final ValueNotifier<bool> overlayOnScreen = ValueNotifier(false);
+
+  /// Pastes from the picker, kept on this device only (never synced).
+  final ClipRanking ranking = ClipRanking();
   late final LinkService _link =
       LinkService(_core, startedInBackground: _startInBackground);
   final MobileShareBridge _mobile;
@@ -298,6 +306,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       // address are not encrypted, so the folder is the user's alone.
       await _makePrivate(support);
       _supportDirectory = support;
+      unawaited(ranking.load(File('${support.path}/picker-ranking.json')));
       // Recent diagnostics lines for Tools' "Report a problem" (manifest `logs`).
       unawaited(Diagnostics.configure(support).then((_) {
         for (final moved in folders?.moved ?? const <String>[]) {
@@ -683,6 +692,14 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
           return b.createdAt.compareTo(a.createdAt);
         });
 
+  /// The picker's order (see [ClipRanking.rank]): the newest 250 clips,
+  /// pinned first, then by recency lifted by how often each was pasted.
+  List<ClipboardItem> _rankedItems(List<ClipboardItem> items,
+      {required int limit}) {
+    final ranked = ranking.rank(_recentItems(items, limit: limit));
+    return ranked.length > limit ? ranked.sublist(0, limit) : ranked;
+  }
+
   List<ClipboardItem> _recentItems(List<ClipboardItem> items,
           {required int limit}) =>
       [...items]
@@ -742,7 +759,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       final data =
           await _core.invoke('history', {'query': cleanedQuery, 'limit': 250});
       if (generation != _overlayHistoryGeneration || _disposed) return;
-      _overlayItems = _recentItems(_parseHistory(data), limit: 250);
+      _overlayItems = _rankedItems(_parseHistory(data), limit: 250);
       _clearError('overlay-history');
     } catch (exception) {
       if (generation == _overlayHistoryGeneration && !_disposed) {
@@ -1019,11 +1036,22 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> clearHistory({bool includePinned = false}) => _perform(() async {
         await _core.invoke('clear_history', {'include_pinned': includePinned});
-        if (includePinned) await _removeFileExports();
+        if (includePinned) {
+          await _removeFileExports();
+          await ranking.clear();
+        }
         await refreshHistory(query: _query);
         _notice =
             includePinned ? 'History cleared.' : 'Unpinned history cleared.';
       });
+
+  /// Forgets which clips were pasted from the picker; it goes back to
+  /// newest first, pinned clips on top.
+  Future<void> clearPickerRanking() async {
+    await ranking.clear();
+    _notice = 'Picker ranking cleared.';
+    _notifyListeners();
+  }
 
   Future<void> setThemeMode(ThemeMode mode) async {
     try {
@@ -1271,13 +1299,15 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       // Show the already loaded history on the first frame; the query below
       // only refreshes it.
       if ((_query ?? '').isEmpty && _items.isNotEmpty) {
-        _overlayItems = _recentItems(_items, limit: 250);
+        _overlayItems = _rankedItems(_items, limit: 250);
       }
       unawaited(searchOverlay(''));
       _notifyListeners();
       await _desktop.showOverlay(paste: _linkPick == null);
+      overlayOnScreen.value = true;
     } catch (exception) {
       _overlayOpen = false;
+      overlayOnScreen.value = false;
       _setError(exception, source: 'overlay');
     } finally {
       _overlayBusy = false;
@@ -1332,6 +1362,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     _overlayHistoryGeneration++;
     _overlaySearchLoading = false;
     _overlayOpen = false;
+    overlayOnScreen.value = false;
     _notifyListeners();
     try {
       await _desktop.hideOverlay();
@@ -1347,6 +1378,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     _overlayHistoryGeneration++;
     _overlaySearchLoading = false;
     _overlayOpen = false;
+    overlayOnScreen.value = false;
     _notifyListeners();
     if (_linkPick != null) {
       // Picking for another Arcade app: the clip goes back to it.
@@ -1358,6 +1390,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       await _answerLinkPick(itemId: item.id);
       return;
     }
+    unawaited(ranking.record(item.id));
     try {
       await _desktop.hideOverlay();
       if (_desktopCapabilities?.paste != false) {

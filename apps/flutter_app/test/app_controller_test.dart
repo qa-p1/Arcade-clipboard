@@ -303,24 +303,69 @@ void main() {
     expect(payload.representations.single.name, 'Screenshot.png');
   });
 
-  test('the overlay opens with the newest clip ahead of an older pinned clip',
+  test(
+      'the picker puts pinned clips first, then the newest, and a pasted clip moves up',
       () async {
     final fixture = await _Fixture.create(hasMesh: true);
     addTearDown(fixture.dispose);
     final now = DateTime.now().millisecondsSinceEpoch;
     fixture.core.historyItems.addAll([
       {
-        ..._historyItem('old', 'Old pinned'),
-        'created_at': now - 10000,
+        ..._historyItem('pinned', 'Old pinned'),
+        'created_at': now - 60000,
         'pinned': true
       },
-      {..._historyItem('new', 'Newest'), 'created_at': now},
+      {..._historyItem('older', 'Older'), 'created_at': now - 20000},
+      {..._historyItem('new', 'Newest'), 'created_at': now - 10000},
     ]);
 
     await fixture.controller.refreshHistory();
-    expect(fixture.controller.items.first.id, 'old');
     await fixture.controller.searchOverlay('');
-    expect(fixture.controller.overlayItems.first.id, 'new');
+    expect(fixture.controller.overlayItems.map((item) => item.id),
+        ['pinned', 'new', 'older']);
+
+    await fixture.controller.openOverlay();
+    final older = fixture.controller.overlayItems
+        .firstWhere((item) => item.id == 'older');
+    await fixture.controller.selectOverlayItem(older);
+    await fixture.controller.searchOverlay('');
+    expect(fixture.controller.overlayItems.map((item) => item.id),
+        ['pinned', 'older', 'new']);
+    // The main history stays in the order clips were copied.
+    expect(fixture.controller.items.map((item) => item.id),
+        ['pinned', 'new', 'older']);
+  });
+
+  test('picker ranking stays on this device and can be cleared', () async {
+    final fixture = await _Fixture.create(hasMesh: true);
+    addTearDown(fixture.dispose);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    fixture.core.historyItems.addAll([
+      {..._historyItem('a', 'Alpha'), 'created_at': now - 20000},
+      {..._historyItem('b', 'Beta'), 'created_at': now - 10000},
+    ]);
+    await fixture.controller.refreshHistory();
+    await fixture.controller.openOverlay();
+    final alpha =
+        fixture.controller.overlayItems.firstWhere((item) => item.id == 'a');
+    final callsBefore = fixture.core.calls.length;
+    await fixture.controller.selectOverlayItem(alpha);
+    // Nothing about the paste count reaches the core, so nothing syncs.
+    final newCalls = fixture.core.calls
+        .skip(callsBefore)
+        .map((call) => '${call.operation} ${call.arguments}')
+        .join('\n');
+    expect(newCalls, isNot(contains('rank')));
+    expect(fixture.controller.ranking.usesOf('a'), 1);
+    final file = File('${fixture.directory.path}/picker-ranking.json');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(await file.exists(), isTrue);
+    expect(await file.readAsString(), isNot(contains('Alpha')));
+
+    await fixture.controller.clearPickerRanking();
+    expect(fixture.controller.ranking.isEmpty, isTrue);
+    await fixture.controller.searchOverlay('');
+    expect(fixture.controller.overlayItems.map((item) => item.id), ['b', 'a']);
   });
 
   test('clearing history preserves pinned clips across an active search',

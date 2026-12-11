@@ -341,10 +341,12 @@ void main() {
     expect(fixture.desktop.pasted, 'First clip');
     expect(fixture.controller.overlayOpen, isFalse);
 
+    // The clip just pasted moves to the top, as a re-copied clip does.
     await fixture.controller.openOverlay();
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(fixture.desktop.pasted, 'Second clip');
@@ -368,6 +370,154 @@ void main() {
     await fixture.controller.openOverlay();
     await tester.pumpAndSettle();
     expect(fixture.controller.overlayOpen, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'picker quick filters: Tab and Ctrl+1…5 switch without moving the list',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 510));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final fixture =
+        (await tester.runAsync(() => _Fixture.create(hasMesh: true)))!;
+    addTearDown(fixture.dispose);
+    _addClips(fixture.core, [
+      ('t', 'text', 'Lunch at noon tomorrow?'),
+      ('u', 'url', 'https://example.com/docs'),
+      ('c', 'text', 'git push origin main'),
+    ]);
+    await fixture.controller.refreshHistory();
+    await tester.pumpWidget(ArcadeApp(controller: fixture.controller));
+    await fixture.controller.openOverlay();
+    await tester.pumpAndSettle();
+
+    for (final label in ['All', 'Links', 'Code', 'Images', 'Files']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    expect(find.text('Lunch at noon tomorrow?'), findsOneWidget);
+    final listTop = tester.getTopLeft(find.byType(ListView));
+
+    await _sendWithControl(tester, LogicalKeyboardKey.digit2);
+    expect(find.text('https://example.com/docs'), findsOneWidget);
+    expect(find.text('Lunch at noon tomorrow?'), findsNothing);
+    expect(tester.getTopLeft(find.byType(ListView)), listTop);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(find.text('git push origin main'), findsOneWidget);
+    expect(find.text('https://example.com/docs'), findsNothing);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+    expect(find.text('https://example.com/docs'), findsOneWidget);
+
+    await tester.tap(find.text('Images'));
+    await tester.pumpAndSettle();
+    expect(find.text('No images in recent clips'), findsOneWidget);
+
+    await _sendWithControl(tester, LogicalKeyboardKey.digit1);
+    expect(find.text('Lunch at noon tomorrow?'), findsOneWidget);
+    expect(find.text('git push origin main'), findsOneWidget);
+    // The search field keeps focus: Enter still pastes the selection.
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(fixture.desktop.pasted, 'git push origin main');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'Space previews the selected clip in Arcade Look when Look offers it',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 510));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final fixture =
+        (await tester.runAsync(() => _Fixture.create(hasMesh: true)))!;
+    addTearDown(fixture.dispose);
+    fixture.core.linkOffers = {
+      'url': [
+        {
+          'peer': 'arcade.look',
+          'action': 'look.preview',
+          'title': 'Quick Look',
+          'shortcut': 'Q',
+          'available': true,
+        },
+      ]
+    };
+    final invoked = <Map<String, Object?>>[];
+    fixture.core.replies['link_invoke'] = (arguments) async {
+      invoked.add(arguments);
+      throw StateError('Look is not running in this test');
+    };
+    await tester.runAsync(() => fixture.controller.link.refresh());
+    _addClips(fixture.core, [
+      ('t', 'text', 'Plain words'),
+      ('u', 'url', 'https://example.com/a.png'),
+    ]);
+    await fixture.controller.refreshHistory();
+    await tester.pumpWidget(ArcadeApp(controller: fixture.controller));
+    await fixture.controller.openOverlay();
+    await tester.pumpAndSettle();
+
+    // The link is newest, so it is selected; Look takes links.
+    expect(find.text('Preview'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(invoked.single['peer'], 'arcade.look');
+    expect(invoked.single['action'], 'look.preview');
+    expect(invoked.single['item_id'], 'u');
+    expect(fixture.controller.overlayOpen, isTrue);
+
+    // Look doesn't take plain text: nothing happens.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(find.text('Preview'), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(invoked, hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the picker enters in 160 ms and not at all with reduced motion',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 510));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final fixture =
+        (await tester.runAsync(() => _Fixture.create(hasMesh: true)))!;
+    addTearDown(fixture.dispose);
+    _addClips(fixture.core, [('t', 'text', 'A clip')]);
+    await fixture.controller.refreshHistory();
+    await tester.pumpWidget(ArcadeApp(controller: fixture.controller));
+    await tester.pumpAndSettle();
+
+    double opacity() => tester
+        .widget<FadeTransition>(find
+            .descendant(
+                of: find.byType(MeshOverlay),
+                matching: find.byType(FadeTransition))
+            .first)
+        .opacity
+        .value;
+
+    await fixture.controller.openOverlay();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(opacity(), inExclusiveRange(0, 1));
+    await tester.pump(const Duration(milliseconds: 160));
+    expect(opacity(), 1);
+    await fixture.controller.dismissOverlay();
+    await tester.pumpAndSettle();
+
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pump();
+    await fixture.controller.openOverlay();
+    await tester.pump();
+    expect(opacity(), 1);
     expect(tester.takeException(), isNull);
   });
 }
@@ -440,4 +590,31 @@ class _Desktop extends DesktopAdapter {
 
   @override
   Future<void> dispose() async {}
+}
+
+void _addClips(FakeCoreApi core, List<(String, String, String)> clips) {
+  final now = DateTime.now().millisecondsSinceEpoch;
+  for (final (index, (id, kind, text)) in clips.indexed) {
+    core.historyItems.add({
+      'id': id,
+      'origin_device': 'device-1',
+      'source_name': 'Laptop',
+      'created_at': now - (clips.length - index) * 1000,
+      'expires_at': now + 86400000,
+      'text': text,
+      'kind': kind,
+      'pinned': false,
+    });
+  }
+}
+
+Future<void> _sendWithControl(
+    WidgetTester tester, LogicalKeyboardKey key) async {
+  final modifier = Platform.isMacOS
+      ? LogicalKeyboardKey.metaLeft
+      : LogicalKeyboardKey.controlLeft;
+  await tester.sendKeyDownEvent(modifier);
+  await tester.sendKeyEvent(key);
+  await tester.sendKeyUpEvent(modifier);
+  await tester.pumpAndSettle();
 }
