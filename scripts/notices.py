@@ -27,6 +27,7 @@ import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import unquote, urlparse
+from urllib.request import url2pathname
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "THIRD_PARTY_NOTICES.md"
@@ -173,7 +174,7 @@ def bundled_c(crates):
 
 def uri_path(uri, base):
     parsed = urlparse(uri)
-    return Path(unquote(parsed.path)) if parsed.scheme == "file" else (base / unquote(uri)).resolve()
+    return Path(url2pathname(parsed.path)) if parsed.scheme == "file" else (base / unquote(uri)).resolve()
 
 
 def classify(text):
