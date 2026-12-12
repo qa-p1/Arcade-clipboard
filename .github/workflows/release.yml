@@ -71,6 +71,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: App dev/Arcade-clipboard
+      - name: Put unzip on PATH (flutter-action needs it; the current Windows image has none)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          command -v unzip && exit 0
+          if [ -x "/c/Program Files/Git/usr/bin/unzip.exe" ]; then cygpath -w "/c/Program Files/Git/usr/bin" >> "$GITHUB_PATH"; exit 0; fi
+          choco install unzip -y --no-progress
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
           flutter-version: '3.47.2'
