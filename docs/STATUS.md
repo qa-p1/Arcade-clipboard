@@ -1,5 +1,16 @@
 # Arcade Clipboard: status
 
+## 1.3.0 (2026-12-11)
+
+- Picker: pinned first, then recency lifted by local paste counts (`ClipRanking`, `picker-ranking.json`, never
+  passed to the core, so never synced; cleared in Settings → Privacy); quick filters (Tab,
+  Ctrl/⌘+1…5); Space → Look's `look.preview` through the existing Link offer; motion spec v2 entrance (160 ms,
+  Cubic(0.23, 1, 0.32, 1), fade + scale 0.97, skipped with reduced motion); no animated keyboard scroll; desktop
+  lists clamp without overscroll effects.
+- Checked by Flutter unit and widget tests (ranking, filters and code detection, Space preview, keys, entrance and
+  reduced motion) on CI for Linux, Windows and macOS. Not yet checked by hand on a real desktop: the entrance timing
+  on Hyprland and Windows, and Space not typing into the search on each platform's text input.
+
 ## 1.1.1 (2026-11-28)
 
 - When sync setup can't use the system key store, the message says whether the store is locked or missing and what

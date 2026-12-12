@@ -1,8 +1,9 @@
 part of '../app.dart';
 
-/// The quick overlay (Template B): a 44 px search field, 40 px clip rows
-/// and a hint bar. Keyboard first: arrows move, Enter pastes, Ctrl/⌘+Enter
-/// pastes as plain text, Esc clears the search and then closes.
+/// The quick overlay (Template B): a 44 px search field, quick filters,
+/// 40 px clip rows and a hint bar. Keyboard first: arrows move, Enter pastes,
+/// Ctrl/⌘+Enter pastes as plain text, Tab or Ctrl/⌘+1…5 changes the filter,
+/// Space previews the clip in Arcade Look, Esc closes.
 class MeshOverlay extends StatefulWidget {
   const MeshOverlay({super.key, required this.controller});
 
@@ -12,13 +13,82 @@ class MeshOverlay extends StatefulWidget {
   State<MeshOverlay> createState() => _MeshOverlayState();
 }
 
-class _MeshOverlayState extends State<MeshOverlay> {
+class _MeshOverlayState extends State<MeshOverlay>
+    with SingleTickerProviderStateMixin {
   final _search = TextEditingController();
   final _focus = FocusNode();
   final _scroll = ScrollController();
   String? _selectedItemId;
+  PickerFilter _filter = PickerFilter.all;
 
-  List<ClipboardItem> get _visible => widget.controller.overlayItems;
+  /// The entrance (motion spec v2): 160 ms ease-out, fade in and scale from
+  /// 0.97, played once the window is on screen. The window takes keys from
+  /// its first frame either way.
+  late final AnimationController _entrance = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 160));
+  late final Animation<double> _entranceCurve =
+      CurvedAnimation(parent: _entrance, curve: pickerEnterCurve);
+  late final Animation<double> _entranceScale =
+      Tween<double>(begin: 0.97, end: 1).animate(_entranceCurve);
+  Timer? _entranceFallback;
+
+  List<ClipboardItem>? _filteredSource;
+  PickerFilter? _filteredFor;
+  List<ClipboardItem> _filtered = const [];
+
+  List<ClipboardItem> get _visible {
+    final source = widget.controller.overlayItems;
+    if (!identical(source, _filteredSource) || _filteredFor != _filter) {
+      _filteredSource = source;
+      _filteredFor = _filter;
+      _filtered = _filter == PickerFilter.all
+          ? source
+          : source.where(_filter.matches).toList(growable: false);
+    }
+    return _filtered;
+  }
+
+  void _setFilter(PickerFilter filter) {
+    if (filter == _filter) return;
+    setState(() {
+      _filter = filter;
+      _selectedItemId = null;
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  void _stepFilter(int step) {
+    const filters = PickerFilter.values;
+    _setFilter(filters[(_filter.index + step) % filters.length]);
+  }
+
+  /// Arcade Look's Quick Look for the selected clip, when Look is installed
+  /// and offers it for this kind of clip (images, files, links).
+  LinkItemAction? _previewAction(ClipboardItem item) {
+    for (final action in widget.controller.linkActions(item)) {
+      if (action.peer == 'arcade.look' &&
+          action.action == 'look.preview' &&
+          action.enabled) {
+        return action;
+      }
+    }
+    return null;
+  }
+
+  void _playEntrance() {
+    _entranceFallback?.cancel();
+    _entranceFallback = null;
+    if (!mounted || _entrance.isAnimating || _entrance.value == 1) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _entrance.value = 1;
+    } else {
+      unawaited(_entrance.forward());
+    }
+  }
+
+  void _onScreenChanged() {
+    if (widget.controller.overlayOnScreen.value) _playEntrance();
+  }
 
   bool get _picking => widget.controller.linkPickFor != null;
 
@@ -48,14 +118,10 @@ class _MeshOverlayState extends State<MeshOverlay> {
           : rowBottom > viewportBottom
               ? rowBottom - _scroll.position.viewportDimension
               : null;
+      // Keyboard moves are never animated (motion spec v2).
       if (target != null) {
-        unawaited(_scroll.animateTo(
-          target.clamp(0.0, _scroll.position.maxScrollExtent).toDouble(),
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 140),
-          curve: Curves.easeOut,
-        ));
+        _scroll.jumpTo(
+            target.clamp(0.0, _scroll.position.maxScrollExtent).toDouble());
       }
     });
   }
@@ -64,10 +130,30 @@ class _MeshOverlayState extends State<MeshOverlay> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _focus.requestFocus());
+    final onScreen = widget.controller.overlayOnScreen;
+    onScreen.addListener(_onScreenChanged);
+    if (onScreen.value) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _playEntrance());
+    } else {
+      // Never leave the picker unseen if the window doesn't say it showed.
+      _entranceFallback =
+          Timer(const Duration(milliseconds: 300), _playEntrance);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _entrance.value = 1;
+    }
   }
 
   @override
   void dispose() {
+    _entranceFallback?.cancel();
+    widget.controller.overlayOnScreen.removeListener(_onScreenChanged);
+    _entrance.dispose();
     _search.dispose();
     _focus.dispose();
     _scroll.dispose();
@@ -92,176 +178,220 @@ class _MeshOverlayState extends State<MeshOverlay> {
         autofocus: true,
         onKeyEvent: _onKeyEvent,
         child: SafeArea(
-          child: Container(
-            decoration: BoxDecoration(
-              color: c.panel,
-              border: Border.all(color: c.line),
-              borderRadius: const BorderRadius.all(
-                  Radius.circular(ArcadeTokens.radiusLg)),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                        ArcadeTokens.space10,
-                        ArcadeTokens.space10,
-                        ArcadeTokens.space10,
-                        ArcadeTokens.space6),
-                    child: CallbackShortcuts(
-                      bindings: {
-                        for (final key in const [
-                          LogicalKeyboardKey.arrowUp,
-                          LogicalKeyboardKey.arrowDown,
-                          LogicalKeyboardKey.home,
-                          LogicalKeyboardKey.end,
-                        ])
-                          SingleActivator(key): () => _handleKey(key),
-                        const SingleActivator(LogicalKeyboardKey.enter,
-                                control: true):
-                            () => _selectCurrent(plainText: true),
-                        const SingleActivator(LogicalKeyboardKey.enter,
-                            meta: true): () => _selectCurrent(plainText: true),
-                      },
-                      child: ArcadeSearchField(
-                        controller: _search,
-                        focusNode: _focus,
-                        height: ArcadeTokens.overlaySearch,
-                        hint: _picking
-                            ? 'Choose a clip for ${controller.linkPickFor}'
-                            : 'Search clips',
-                        onSubmitted: (_) => _selectCurrent(),
-                        onEscape: controller.dismissOverlay,
-                        onChanged: (value) {
-                          setState(() => _selectedItemId = null);
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (mounted && _scroll.hasClients) {
-                              _scroll.jumpTo(0);
-                            }
-                          });
-                          unawaited(controller.searchOverlay(value));
+          child: FadeTransition(
+            opacity: _entranceCurve,
+            child: ScaleTransition(
+              scale: _entranceScale,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: c.panel,
+                  border: Border.all(color: c.line),
+                  borderRadius: const BorderRadius.all(
+                      Radius.circular(ArcadeTokens.radiusLg)),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                            ArcadeTokens.space10,
+                            ArcadeTokens.space10,
+                            ArcadeTokens.space10,
+                            ArcadeTokens.space6),
+                        child: CallbackShortcuts(
+                          bindings: {
+                            for (final key in const [
+                              LogicalKeyboardKey.arrowUp,
+                              LogicalKeyboardKey.arrowDown,
+                              LogicalKeyboardKey.home,
+                              LogicalKeyboardKey.end,
+                            ])
+                              SingleActivator(key): () => _handleKey(key),
+                            const SingleActivator(LogicalKeyboardKey.enter,
+                                    control: true):
+                                () => _selectCurrent(plainText: true),
+                            const SingleActivator(LogicalKeyboardKey.enter,
+                                    meta: true):
+                                () => _selectCurrent(plainText: true),
+                            const SingleActivator(LogicalKeyboardKey.tab): () =>
+                                _stepFilter(1),
+                            const SingleActivator(LogicalKeyboardKey.tab,
+                                shift: true): () => _stepFilter(-1),
+                            for (final (index, key)
+                                in _filterDigits.indexed) ...{
+                              SingleActivator(key, control: true): () =>
+                                  _setFilter(PickerFilter.values[index]),
+                              SingleActivator(key, meta: true): () =>
+                                  _setFilter(PickerFilter.values[index]),
+                            },
+                          },
+                          child: ArcadeSearchField(
+                            controller: _search,
+                            focusNode: _focus,
+                            height: ArcadeTokens.overlaySearch,
+                            hint: _picking
+                                ? 'Choose a clip for ${controller.linkPickFor}'
+                                : 'Search clips',
+                            onSubmitted: (_) => _selectCurrent(),
+                            onEscape: controller.dismissOverlay,
+                            onChanged: (value) {
+                              setState(() => _selectedItemId = null);
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (mounted && _scroll.hasClients) {
+                                  _scroll.jumpTo(0);
+                                }
+                              });
+                              unawaited(controller.searchOverlay(value));
+                            },
+                          ),
+                        ),
+                      ),
+                      _PickerFilterBar(
+                        selected: _filter,
+                        modifier: mod,
+                        onSelected: (filter) {
+                          _setFilter(filter);
+                          _focus.requestFocus();
                         },
                       ),
-                    ),
-                  ),
-                  SizedBox(
-                    height: ArcadeTokens.space2,
-                    child: controller.overlaySearchLoading
-                        ? const LinearProgressIndicator(
-                            minHeight: ArcadeTokens.space2)
-                        : null,
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: ArcadeTokens.space10),
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (controller.status?.paused == true)
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                  top: ArcadeTokens.space6),
-                              child: ArcadeNotice(
-                                  'Nothing you copy is being saved or shared.',
-                                  tone: ArcadeTone.warn,
-                                  title: 'Private mode is on',
-                                  action: ArcadeButton(
-                                      label: 'Turn off',
-                                      small: true,
-                                      onPressed: () =>
-                                          controller.setPrivatePause(false,
-                                              cause: 'picker'))),
-                            ),
-                          LinkWorkStatus(controller: controller),
-                          WaitingPhoto(controller: controller),
-                          if (controller.error case final error?)
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                  top: ArcadeTokens.space6),
-                              child:
-                                  ArcadeNotice(error, tone: ArcadeTone.danger),
-                            ),
-                          if (controller.notice case final notice?)
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                  top: ArcadeTokens.space6),
-                              child: ArcadeNotice(notice),
-                            ),
-                        ]),
-                  ),
-                  Expanded(
-                    child: items.isEmpty
-                        ? Center(
-                            child: SingleChildScrollView(
-                              padding:
-                                  const EdgeInsets.all(ArcadeTokens.space16),
-                              child: ArcadeEmptyState(
-                                icon: _search.text.isEmpty
-                                    ? 'clipboard'
-                                    : 'search',
-                                title: _search.text.isEmpty
-                                    ? 'Nothing copied yet'
-                                    : 'No matching clips',
-                                message: _search.text.isEmpty
-                                    ? 'Copy something on any of your devices and it shows up here.'
-                                    : 'Try a different word, or press Esc to clear the search.',
+                      SizedBox(
+                        height: ArcadeTokens.space2,
+                        child: controller.overlaySearchLoading
+                            ? const LinearProgressIndicator(
+                                minHeight: ArcadeTokens.space2)
+                            : null,
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: ArcadeTokens.space10),
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (controller.status?.paused == true)
+                                Padding(
+                                  padding: const EdgeInsets.only(
+                                      top: ArcadeTokens.space6),
+                                  child: ArcadeNotice(
+                                      'Nothing you copy is being saved or shared.',
+                                      tone: ArcadeTone.warn,
+                                      title: 'Private mode is on',
+                                      action: ArcadeButton(
+                                          label: 'Turn off',
+                                          small: true,
+                                          onPressed: () =>
+                                              controller.setPrivatePause(false,
+                                                  cause: 'picker'))),
+                                ),
+                              LinkWorkStatus(controller: controller),
+                              WaitingPhoto(controller: controller),
+                              if (controller.error case final error?)
+                                Padding(
+                                  padding: const EdgeInsets.only(
+                                      top: ArcadeTokens.space6),
+                                  child: ArcadeNotice(error,
+                                      tone: ArcadeTone.danger),
+                                ),
+                              if (controller.notice case final notice?)
+                                Padding(
+                                  padding: const EdgeInsets.only(
+                                      top: ArcadeTokens.space6),
+                                  child: ArcadeNotice(notice),
+                                ),
+                            ]),
+                      ),
+                      Expanded(
+                        child: items.isEmpty
+                            ? Center(
+                                child: SingleChildScrollView(
+                                  padding: const EdgeInsets.all(
+                                      ArcadeTokens.space16),
+                                  child: _filter != PickerFilter.all &&
+                                          controller.overlayItems.isNotEmpty
+                                      ? ArcadeEmptyState(
+                                          icon: 'search',
+                                          title: _search.text.isEmpty
+                                              ? 'No ${_filter.label.toLowerCase()} in recent clips'
+                                              : 'No matching ${_filter.label.toLowerCase()}',
+                                          message:
+                                              'Press $mod+1 to see all clips.',
+                                        )
+                                      : ArcadeEmptyState(
+                                          icon: _search.text.isEmpty
+                                              ? 'clipboard'
+                                              : 'search',
+                                          title: _search.text.isEmpty
+                                              ? 'Nothing copied yet'
+                                              : 'No matching clips',
+                                          message: _search.text.isEmpty
+                                              ? 'Copy something on any of your devices and it shows up here.'
+                                              : 'Try a different word, or press Esc to clear the search.',
+                                        ),
+                                ),
+                              )
+                            : ListView.builder(
+                                controller: _scroll,
+                                padding:
+                                    const EdgeInsets.all(ArcadeTokens.space6),
+                                itemExtent: ArcadeTokens.rowOverlay +
+                                    ArcadeTokens.space2,
+                                itemCount: items.length,
+                                itemBuilder: (context, index) => Padding(
+                                  padding: const EdgeInsets.only(
+                                      bottom: ArcadeTokens.space2),
+                                  child: _OverlayClipRow(
+                                    item: items[index],
+                                    selected: index == selectedIndex,
+                                    onTap: () => unawaited(controller
+                                        .selectOverlayItem(items[index])),
+                                    onHover: (hovering) {
+                                      if (hovering) {
+                                        setState(() =>
+                                            _selectedItemId = items[index].id);
+                                      }
+                                    },
+                                  ),
+                                ),
                               ),
-                            ),
-                          )
-                        : ListView.builder(
-                            controller: _scroll,
-                            padding: const EdgeInsets.all(ArcadeTokens.space6),
-                            itemExtent:
-                                ArcadeTokens.rowOverlay + ArcadeTokens.space2,
-                            itemCount: items.length,
-                            itemBuilder: (context, index) => Padding(
-                              padding: const EdgeInsets.only(
-                                  bottom: ArcadeTokens.space2),
-                              child: _OverlayClipRow(
-                                item: items[index],
-                                selected: index == selectedIndex,
-                                onTap: () => unawaited(
-                                    controller.selectOverlayItem(items[index])),
-                                onHover: (hovering) {
-                                  if (hovering) {
-                                    setState(() =>
-                                        _selectedItemId = items[index].id);
-                                  }
-                                },
-                              ),
-                            ),
-                          ),
-                  ),
-                  if (items.isNotEmpty &&
-                      controller.linkActions(items[selectedIndex]).isNotEmpty)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: ArcadeTokens.space10,
-                          vertical: ArcadeTokens.space6),
-                      decoration: BoxDecoration(
-                          border: Border(top: BorderSide(color: c.line))),
-                      child: Wrap(
-                          spacing: ArcadeTokens.space6,
-                          runSpacing: ArcadeTokens.space6,
-                          children: [
-                            for (final action
-                                in controller.linkActions(items[selectedIndex]))
-                              _OverlayLinkAction(
-                                action: action,
-                                onPressed: action.enabled
-                                    ? () => controller.invokeItemAction(
-                                        items[selectedIndex], action)
-                                    : null,
-                              ),
-                          ]),
-                    ),
-                  ArcadeHintBar([
-                    (const ['↵'], enterLabel),
-                    if (!_picking) ([mod, '↵'], 'Paste as plain text'),
-                    (const ['Esc'], 'Close'),
-                  ]),
-                ]),
+                      ),
+                      if (items.isNotEmpty &&
+                          controller
+                              .linkActions(items[selectedIndex])
+                              .isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: ArcadeTokens.space10,
+                              vertical: ArcadeTokens.space6),
+                          decoration: BoxDecoration(
+                              border: Border(top: BorderSide(color: c.line))),
+                          child: Wrap(
+                              spacing: ArcadeTokens.space6,
+                              runSpacing: ArcadeTokens.space6,
+                              children: [
+                                for (final action in controller
+                                    .linkActions(items[selectedIndex]))
+                                  _OverlayLinkAction(
+                                    action: action,
+                                    onPressed: action.enabled
+                                        ? () => controller.invokeItemAction(
+                                            items[selectedIndex], action)
+                                        : null,
+                                  ),
+                              ]),
+                        ),
+                      ArcadeHintBar([
+                        (const ['↵'], enterLabel),
+                        if (!_picking) ([mod, '↵'], 'Paste as plain text'),
+                        if (items.isNotEmpty &&
+                            _search.text.isEmpty &&
+                            _previewAction(items[selectedIndex]) != null)
+                          (const ['Space'], 'Preview')
+                        else
+                          (const ['Esc'], 'Close'),
+                      ]),
+                    ]),
+              ),
+            ),
           ),
         ),
       ),
@@ -287,6 +417,22 @@ class _MeshOverlayState extends State<MeshOverlay> {
     if (event.logicalKey == LogicalKeyboardKey.escape) {
       widget.controller.dismissOverlay();
       return KeyEventResult.handled;
+    }
+    // Space previews in Arcade Look while nothing is typed; otherwise it
+    // types a space as usual.
+    if (event.logicalKey == LogicalKeyboardKey.space &&
+        _search.text.isEmpty &&
+        !keyboard.isControlPressed &&
+        !keyboard.isAltPressed &&
+        !keyboard.isMetaPressed &&
+        !keyboard.isShiftPressed &&
+        _visible.isNotEmpty) {
+      final item = _visible[_selectedIndex(_visible)];
+      final preview = _previewAction(item);
+      if (preview != null) {
+        widget.controller.invokeItemAction(item, preview);
+        return KeyEventResult.handled;
+      }
     }
     return _handleKey(event.logicalKey);
   }
@@ -395,6 +541,72 @@ class _OverlayLinkAction extends StatelessWidget {
             ]),
           ),
         ),
+      ),
+    );
+  }
+}
+
+const _filterDigits = [
+  LogicalKeyboardKey.digit1,
+  LogicalKeyboardKey.digit2,
+  LogicalKeyboardKey.digit3,
+  LogicalKeyboardKey.digit4,
+  LogicalKeyboardKey.digit5,
+];
+
+/// The picker's quick filters: one row of fixed height, so changing the
+/// filter never moves the list.
+class _PickerFilterBar extends StatelessWidget {
+  const _PickerFilterBar(
+      {required this.selected,
+      required this.modifier,
+      required this.onSelected});
+
+  final PickerFilter selected;
+  final String modifier;
+  final ValueChanged<PickerFilter> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = arcadeColors(context);
+    return SizedBox(
+      height: ArcadeTokens.controlSm,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: ArcadeTokens.space10),
+        child: Row(children: [
+          for (final (index, filter) in PickerFilter.values.indexed) ...[
+            if (index > 0) const SizedBox(width: ArcadeTokens.space4),
+            Tooltip(
+              message: '$modifier+${index + 1}',
+              child: Semantics(
+                button: true,
+                selected: filter == selected,
+                child: InkWell(
+                  key: ValueKey('picker-filter-${filter.name}'),
+                  canRequestFocus: false,
+                  onTap: () => onSelected(filter),
+                  borderRadius: const BorderRadius.all(
+                      Radius.circular(ArcadeTokens.radiusPill)),
+                  hoverColor: c.hover,
+                  child: Container(
+                    height: 24,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: ArcadeTokens.space10),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: filter == selected ? c.accentSoft : null,
+                      borderRadius: const BorderRadius.all(
+                          Radius.circular(ArcadeTokens.radiusPill)),
+                    ),
+                    child: Text(filter.label,
+                        style: ArcadeTokens.textCaption.copyWith(
+                            color: filter == selected ? c.accentInk : c.muted)),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ]),
       ),
     );
   }

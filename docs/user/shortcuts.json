@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "app": "arcade.clipboard",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "groups": [
     {
       "title": "Global",
@@ -26,6 +26,14 @@
         { "id": "choose-clip", "title": "Paste or choose the selected clip", "keys": { "default": "Enter" } },
         { "id": "paste-plain", "title": "Paste the selected clip as plain text", "keys": { "default": "Ctrl+Enter", "macos": "Super+Enter" } },
         { "id": "close-picker", "title": "Close the picker", "keys": { "default": "Escape" } },
+        { "id": "next-filter", "title": "Show the next filter (All, Links, Code, Images, Files)", "keys": { "default": "Tab" } },
+        { "id": "previous-filter", "title": "Show the previous filter", "keys": { "default": "Shift+Tab" } },
+        { "id": "filter-all", "title": "Show all clips", "keys": { "default": "Ctrl+1", "macos": "Super+1" } },
+        { "id": "filter-links", "title": "Show only links", "keys": { "default": "Ctrl+2", "macos": "Super+2" } },
+        { "id": "filter-code", "title": "Show only code and commands", "keys": { "default": "Ctrl+3", "macos": "Super+3" } },
+        { "id": "filter-images", "title": "Show only images", "keys": { "default": "Ctrl+4", "macos": "Super+4" } },
+        { "id": "filter-files", "title": "Show only files", "keys": { "default": "Ctrl+5", "macos": "Super+5" } },
+        { "id": "preview", "title": "Preview the selected image, file or link in Arcade Look", "keys": { "default": "Space" } },
         { "id": "quick-look", "title": "Open the selected item in Arcade Look", "keys": { "default": "Ctrl+Alt+Q" } },
         { "id": "analyze-with-lens", "title": "Analyze the selected image with Lens", "keys": { "default": "Ctrl+Alt+A" } },
         { "id": "pin-with-lens", "title": "Pin the selected image with Lens", "keys": { "default": "Ctrl+Alt+P" } },
