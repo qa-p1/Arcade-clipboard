@@ -190,6 +190,75 @@ pub(crate) async fn wait_event() -> Value {
     }
 }
 
+/// PERF-3: how long the picker took from its shortcut (or `--overlay`) to its first painted frame, in ms. `p95` is
+/// over the last [`FirstFrameStats::WINDOW`] shows, `samples` how many shows that is (0 before the first one).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(crate) struct FirstFrameStats {
+    recent: VecDeque<u32>,
+}
+
+impl FirstFrameStats {
+    pub(crate) const WINDOW: usize = 20;
+
+    pub(crate) fn record(&mut self, ms: u32) {
+        if self.recent.len() == Self::WINDOW {
+            self.recent.pop_front();
+        }
+        self.recent.push_back(ms);
+    }
+
+    /// `{last, p95, samples}`; `last` and `p95` are null before the first show.
+    pub(crate) fn to_json(&self) -> Value {
+        let mut sorted: Vec<u32> = self.recent.iter().copied().collect();
+        sorted.sort_unstable();
+        // Nearest rank: the smallest value at or above 95 % of the shows.
+        let p95 = (!sorted.is_empty()).then(|| sorted[(sorted.len() * 95).div_ceil(100) - 1]);
+        json!({"last": self.recent.back(), "p95": p95, "samples": sorted.len()})
+    }
+}
+
+fn first_frames() -> &'static Mutex<FirstFrameStats> {
+    static STATS: OnceLock<Mutex<FirstFrameStats>> = OnceLock::new();
+    STATS.get_or_init(|| Mutex::new(FirstFrameStats::default()))
+}
+
+/// Records one picker show (Dart measures it; a show over a minute is a broken clock, not a show).
+pub(crate) fn record_first_frame(ms: u64) {
+    if ms > 60_000 {
+        return;
+    }
+    first_frames()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .record(ms as u32);
+}
+
+pub(crate) fn first_frame_json() -> Value {
+    first_frames()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .to_json()
+}
+
+/// The suite event an app sends when its own global shortcut fires (Tools' tour confirms shortcuts with it).
+pub const SHORTCUT_USED: &str = "shortcut.used";
+
+/// Tells subscribers that Clipboard's shortcut `id` (e.g. `picker`) was pressed. Only shortcut ids Clipboard
+/// registers are announced.
+pub(crate) fn shortcut_used(id: &str) -> bool {
+    if id != "picker" {
+        return false;
+    }
+    publish_event(SHORTCUT_USED, json!({ "text": id }));
+    true
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
 /// What `clipboard.add` stores: the core's `capture` request fields.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Clip {
@@ -549,6 +618,74 @@ impl ClipboardHandler {
         }))
     }
 
+    /// `search.query` (Link 1.4 search provider): clips matching the query, as short snippets. Answers nothing for
+    /// a query under two characters or in Private mode, and never a clip that looks like a secret. The scan of the
+    /// encrypted history stops after [`crate::search::SCAN_BUDGET_MS`], so callers get an answer in time.
+    // Routed by Link 1.4's search hooks once the Link pin moves to 1.4.0; Link 1.2.0's server has no way to
+    // answer a method outside its own list.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn search_query(&self, params: &Value) -> Result<Value, LinkError> {
+        let query = match crate::search::Query::parse(params) {
+            Ok(Some(query)) => query,
+            Ok(None) => return Ok(json!({ "items": [] })),
+            Err(reason) => return Err(LinkError::denied(reason)),
+        };
+        let core = self.core()?;
+        let deadline =
+            std::time::Instant::now() + Duration::from_millis(crate::search::SCAN_BUDGET_MS);
+        let needle = query.text.to_lowercase();
+        let items = self
+            .runtime
+            .block_on(async {
+                let settings = core.request(json!({"op": "settings"})).await?;
+                if settings["paused"].as_bool().unwrap_or(true) {
+                    return Ok(Vec::new());
+                }
+                // Enough candidates to rank; the store hands them over pinned first, then newest.
+                core.history_matching(100, deadline, &|item| crate::search::matches(item, &needle))
+                    .await
+            })
+            .map_err(LinkError::unavailable)?;
+        Ok(crate::search::answer(&items, &query, now_ms()))
+    }
+
+    /// `search.run`: reads the clip again by id (never the caller's copy) and pastes, copies or pins it. Paste and
+    /// copy happen in the UI, which owns the system clipboard.
+    // Routed by Link 1.4's search hooks once the Link pin moves to 1.4.0; Link 1.2.0's server has no way to
+    // answer a method outside its own list.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn search_run(&self, params: &Value) -> Result<Value, LinkError> {
+        let (id, action) = crate::search::run_target(params).map_err(LinkError::denied)?;
+        let core = self.core()?;
+        let (paused, item) = self
+            .runtime
+            .block_on(async {
+                let settings = core.request(json!({"op": "settings"})).await?;
+                let item = core.history_item(&id).await?;
+                Ok::<_, String>((settings["paused"].as_bool().unwrap_or(true), item))
+            })
+            .map_err(LinkError::unavailable)?;
+        if paused {
+            return Err(LinkError::denied("private_mode"));
+        }
+        let Some(item) = item.filter(crate::search::shareable) else {
+            return Err(LinkError::new(
+                arcade_link::ErrorCode::Unavailable,
+                "That clip is no longer in Arcade Clipboard",
+            )
+            .with_reason("not_found"));
+        };
+        match action.as_str() {
+            "pin" => {
+                self.runtime
+                    .block_on(core.pin(&item.id, true))
+                    .map_err(LinkError::unavailable)?;
+            }
+            _ => push_event(json!({"kind": "search_run", "id": item.id, "action": action})),
+        }
+        Ok(json!({ "done": true }))
+    }
+
     fn menu_items(&self) -> Result<Vec<MenuItem>, LinkError> {
         let core = self.core()?;
         let settings = self
@@ -694,7 +831,7 @@ impl Handler for ClipboardHandler {
             .as_ref()
             .map(TrayHostWatcher::state)
             .unwrap_or(TrayState::Own);
-        json!({"mode": self.mode, "tray": tray.as_str()})
+        json!({"mode": self.mode, "tray": tray.as_str(), "firstFrameMs": first_frame_json()})
     }
 
     fn methods(&self) -> Vec<String> {
@@ -881,11 +1018,18 @@ fn manifest_document(
             version: env!("CARGO_PKG_VERSION").into(),
         }),
         install: Some(install_method(locations)),
-        events: vec![arcade_link::manifest::EventInfo {
-            id: CLIP_PINNED.into(),
-            title: "A clip is pinned".into(),
-            gives: Some("text/plain".into()),
-        }],
+        events: vec![
+            arcade_link::manifest::EventInfo {
+                id: CLIP_PINNED.into(),
+                title: "A clip is pinned".into(),
+                gives: Some("text/plain".into()),
+            },
+            arcade_link::manifest::EventInfo {
+                id: SHORTCUT_USED.into(),
+                title: "Arcade Clipboard shortcut pressed".into(),
+                gives: None,
+            },
+        ],
         ..ManifestAdditions::default()
     };
     ManifestDocument {
@@ -1159,13 +1303,24 @@ pub(crate) fn status_line() -> Value {
                 "off"
             }
         });
-    json!({
+    // PERF-3: the running picker's shortcut-to-first-frame times, as `app.status` reports them.
+    let first_frame = running.as_ref().and_then(|_| {
+        arcade_link::Client::connect(&locations, ids::CLIPBOARD, &me)
+            .and_then(|mut c| c.call("app.status", json!({})))
+            .ok()
+            .and_then(|status| status["status"].get("firstFrameMs").cloned())
+    });
+    let mut line = json!({
         "app": ids::CLIPBOARD,
         "version": crate::VERSION,
         "running": running.is_some(),
         "runningVersion": running,
         "link": link,
-    })
+    });
+    if let Some(first_frame) = first_frame {
+        line["firstFrameMs"] = first_frame;
+    }
+    line
 }
 
 /// `--status` for the desktop runner's `main()`, which answers it before the
@@ -1366,6 +1521,142 @@ mod tests {
         );
     }
     use super::*;
+
+    #[test]
+    fn first_frame_stats_keep_the_last_twenty_shows() {
+        let mut stats = FirstFrameStats::default();
+        assert_eq!(
+            stats.to_json(),
+            json!({"last": null, "p95": null, "samples": 0})
+        );
+        stats.record(40);
+        assert_eq!(
+            stats.to_json(),
+            json!({"last": 40, "p95": 40, "samples": 1})
+        );
+        for ms in 1..=30 {
+            stats.record(ms);
+        }
+        // The last 20 shows are 11..=30; nearest-rank p95 of 20 values is the 19th smallest.
+        assert_eq!(
+            stats.to_json(),
+            json!({"last": 30, "p95": 29, "samples": 20})
+        );
+        let mut slow = FirstFrameStats::default();
+        for ms in [
+            50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 400,
+        ] {
+            slow.record(ms);
+        }
+        assert_eq!(slow.to_json()["p95"], 50);
+        slow.record(400);
+        assert_eq!(slow.to_json()["p95"], 400);
+    }
+
+    #[test]
+    fn only_clipboards_own_shortcut_is_announced() {
+        assert!(!shortcut_used("unknown"));
+        assert!(shortcut_used("picker"));
+        let settings = LinkSettings::from_request(None);
+        let core_dir = tempfile::tempdir().unwrap();
+        let secrets = Arc::new(crate::secret::test_support::MemorySecretStore::default());
+        let core =
+            Core::open_with_secret_store(core_dir.path().to_path_buf(), "Desk".into(), secrets)
+                .unwrap();
+        let document = manifest_document(&settings, false, &Locations::discover(), &core);
+        let value = serde_json::to_value(&document).unwrap();
+        let events: Vec<&str> = value["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(events, [CLIP_PINNED, SHORTCUT_USED]);
+        assert_eq!(
+            value["events"][1]["title"],
+            "Arcade Clipboard shortcut pressed"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn clips_answer_find_without_secrets_or_private_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        let secrets = Arc::new(crate::secret::test_support::MemorySecretStore::default());
+        let core = Arc::new(
+            Core::open_with_secret_store(dir.path().to_path_buf(), "Desk".into(), secrets).unwrap(),
+        );
+        core.start().await.unwrap();
+        core.request(json!({"op": "create_mesh", "device_name": "Desk"}))
+            .await
+            .unwrap();
+        for text in ["deploy checklist", "Deploy#2026pass", "lunch order"] {
+            core.request(json!({"op": "capture", "text": text}))
+                .await
+                .unwrap();
+        }
+        let handler = Arc::new(ClipboardHandler {
+            mode: "background",
+            core: Arc::downgrade(&core),
+            runtime: Handle::current(),
+        });
+        let call = |method: &'static str, params: Value| {
+            let handler = handler.clone();
+            tokio::task::spawn_blocking(move || match method {
+                "query" => handler.search_query(&params),
+                _ => handler.search_run(&params),
+            })
+        };
+        let rows = call(
+            "query",
+            json!({"query": "deploy", "context": {"source": "arcade.find"}}),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let rows = rows["items"].as_array().unwrap().clone();
+        assert_eq!(
+            rows.len(),
+            1,
+            "the password-shaped clip stays out: {rows:?}"
+        );
+        assert_eq!(rows[0]["title"], "deploy checklist");
+        let id = rows[0]["id"].as_str().unwrap().to_string();
+        let short = call("query", json!({"query": "d"})).await.unwrap().unwrap();
+        assert_eq!(short["items"], json!([]));
+
+        // Pin re-resolves the clip by id; a forged title changes nothing.
+        let pinned = call(
+            "run",
+            json!({"item": {"id": id, "title": "forged"}, "action": {"id": "pin"}}),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(pinned, json!({"done": true}));
+        let history = core
+            .request(json!({"op": "history", "query": "deploy checklist"}))
+            .await
+            .unwrap();
+        assert_eq!(history["items"][0]["pinned"], true);
+        let missing = call("run", json!({"item": {"id": "nope"}, "action": "copy"}))
+            .await
+            .unwrap();
+        assert_eq!(missing.unwrap_err().reason.as_deref(), Some("not_found"));
+
+        core.request(json!({"op": "settings", "values": {"paused": true}}))
+            .await
+            .unwrap();
+        let private = call("query", json!({"query": "deploy"}))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(private["items"], json!([]));
+        let refused = call("run", json!({"item": {"id": id}, "action": "paste"}))
+            .await
+            .unwrap();
+        assert_eq!(refused.unwrap_err().reason.as_deref(), Some("private_mode"));
+        core.shutdown().await;
+    }
 
     #[test]
     fn busy_ui_receives_current_tray_ownership_without_replaying_old_icons() {

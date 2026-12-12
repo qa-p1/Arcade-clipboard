@@ -681,6 +681,35 @@ impl Core {
         self.state.lock().await.store.history(query, limit)
     }
 
+    /// Clips `keep` accepts, newest first (pinned first), up to `limit`; the
+    /// scan of the encrypted history stops at `deadline` with what it found.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub(crate) async fn history_matching(
+        &self,
+        limit: usize,
+        deadline: std::time::Instant,
+        keep: &(dyn Fn(&HistoryItem) -> bool + Sync),
+    ) -> Result<Vec<HistoryItem>, String> {
+        let past_deadline = || std::time::Instant::now() >= deadline;
+        self.state
+            .lock()
+            .await
+            .store
+            .history_filtered(limit, &past_deadline, &|item| keep(item))
+    }
+
+    /// One clip's history row, read again from the store (None when it was
+    /// deleted or expired).
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub(crate) async fn history_item(&self, id: &str) -> Result<Option<HistoryItem>, String> {
+        let mut state = self.state.lock().await;
+        state.store.expire()?;
+        if state.store.item(id)?.is_none() {
+            return Ok(None);
+        }
+        state.store.history_metadata(id)
+    }
+
     pub async fn settings(&self) -> Result<serde_json::Value, String> {
         let state = self.state.lock().await;
         Ok(serde_json::json!({

@@ -262,6 +262,27 @@ pub async fn call(request: String) -> Result<String, String> {
             serde_json::json!({"answered": crate::link::finish_shortcut(request, result)})
         }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        "link_first_frame" => {
+            let ms = value
+                .get("ms")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| "Request is missing ms".to_string())?;
+            crate::link::record_first_frame(ms);
+            crate::link::first_frame_json()
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        "link_shortcut_used" => {
+            let id = value
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "Request is missing id".to_string())?
+                .to_owned();
+            let sent = tokio::task::spawn_blocking(move || crate::link::shortcut_used(&id))
+                .await
+                .map_err(|_| "Couldn't announce the shortcut".to_string())?;
+            serde_json::json!({"sent": sent})
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         "link_diagnostics" => crate::link::diagnostics(),
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         "link_offers" => tokio::task::spawn_blocking(crate::link_consumer::all_offers)

@@ -167,6 +167,11 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   bool get devicesLoading => _devicesLoading;
   bool get overlayOpen => _overlayOpen;
 
+  /// The compositor animates the picker's window itself (Hyprland with its
+  /// animations on), so the picker skips its own entrance.
+  bool get compositorAnimatesPicker =>
+      _desktopReady && _desktop.compositorAnimatesPicker;
+
   /// The app waiting for a clip from the picker, if any.
   String? get linkPickFor => _linkPickFor;
   bool get working => _working;
@@ -403,6 +408,10 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
           };
           _link.onRestart = _desktop.restart;
           _link.onShortcutSet = _setShortcutFromLink;
+          _link.onSearchRun = _runSearchPick;
+          _desktop.onShortcutUsed =
+              () => unawaited(_link.shortcutUsed('picker'));
+          _desktop.beforeOverlayShows = _paintBeforeShow;
           _desktop.onTogglePrivateMode =
               () => setPrivatePause(_status?.paused != true, cause: 'tray');
           _link.listen();
@@ -1291,6 +1300,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       await dismissOverlay();
       return;
     }
+    final shown = Stopwatch()..start();
     _overlayBusy = true;
     _notifyListeners();
     try {
@@ -1305,6 +1315,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       _notifyListeners();
       await _desktop.showOverlay(paste: _linkPick == null);
       overlayOnScreen.value = true;
+      unawaited(_reportFirstFrame(shown));
     } catch (exception) {
       _overlayOpen = false;
       overlayOnScreen.value = false;
@@ -1312,6 +1323,76 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     } finally {
       _overlayBusy = false;
       _notifyListeners();
+    }
+  }
+
+  /// Whether a frame arrives while the window is hidden. Some platforms
+  /// pause frames for hidden windows; after one wait runs out the picker is
+  /// shown at once, as before.
+  bool _hiddenFramesArrive = true;
+
+  /// PERF-3: the picker's content is built and painted in the hidden window
+  /// first, so its window shows with that frame instead of a blank one. Waits
+  /// at most 40 ms, once per session if frames don't come.
+  Future<void> _paintBeforeShow() async {
+    if (!_hiddenFramesArrive || _disposed) return;
+    var painted = false;
+    await Future.any([
+      WidgetsBinding.instance.endOfFrame.then((_) => painted = true),
+      Future<void>.delayed(const Duration(milliseconds: 40)),
+    ]);
+    if (!painted) _hiddenFramesArrive = false;
+  }
+
+  /// PERF-3: records the time from the shortcut to the first frame painted
+  /// after the picker's window is shown (`status.firstFrameMs`).
+  Future<void> _reportFirstFrame(Stopwatch shown) async {
+    try {
+      await WidgetsBinding.instance.endOfFrame
+          .timeout(const Duration(seconds: 2));
+    } on TimeoutException {
+      return;
+    }
+    shown.stop();
+    lastFirstFrameMs = shown.elapsedMilliseconds;
+    await _link.recordFirstFrame(shown.elapsedMilliseconds);
+  }
+
+  /// The last picker show's shortcut-to-first-frame time, in ms.
+  int? lastFirstFrameMs;
+
+  /// Arcade Find ran one of Clipboard's rows (`search.run`). The core has
+  /// already read the clip again and checked it may be used. Paste goes to
+  /// the window that has focus once Find's own window is gone; when that
+  /// can't work, the clip is copied instead.
+  Future<void> _runSearchPick(String id, String action) async {
+    if (!_desktopReady || _disposed) return;
+    try {
+      final payload =
+          ClipboardPayload.fromJson(await _core.invoke('payload', {'id': id}));
+      final item = ClipboardItem(
+          id: id,
+          originDevice: '',
+          sourceName: '',
+          createdAt: DateTime.now(),
+          text: payload.text,
+          kind: payload.kind,
+          pinned: false);
+      if (action == 'paste' && _desktopCapabilities?.paste != false) {
+        unawaited(ranking.record(id));
+        // Find hides its window first; paste into what has focus then.
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        try {
+          await _desktop.rememberFocusedTarget();
+          await _copyOrPaste(item, paste: true, preloaded: payload);
+          return;
+        } catch (exception) {
+          Diagnostics.log('link', 'search paste fell back to copy: $exception');
+        }
+      }
+      await _copyOrPaste(item, paste: false, preloaded: payload);
+    } catch (exception) {
+      Diagnostics.log('link', 'search.run failed: $exception');
     }
   }
 
@@ -1450,8 +1531,10 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _copyOrPaste(ClipboardItem item,
-      {required bool paste, bool plainText = false}) async {
-    final payload = await loadPayload(item);
+      {required bool paste,
+      bool plainText = false,
+      ClipboardPayload? preloaded}) async {
+    final payload = preloaded ?? await loadPayload(item);
     if (payload.representations.isEmpty ||
         (plainText && payload.text.isNotEmpty)) {
       if (_desktopReady) {

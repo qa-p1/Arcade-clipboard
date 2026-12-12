@@ -415,8 +415,9 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
     );
     if (Platform.isLinux) {
       // Installed up front: SIGUSR1's default action would terminate the app.
-      _signalSubscription ??=
-          ProcessSignal.sigusr1.watch().listen((_) => _requestOverlay());
+      _signalSubscription ??= ProcessSignal.sigusr1.watch().listen(
+          // Only Clipboard's own Hyprland bind sends it (the shortcut).
+          (_) => _requestOverlay(fromShortcut: true));
     }
     if (!Platform.isWindows) {
       // Logout and service managers stop the app with SIGTERM; release the
@@ -1002,6 +1003,7 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
       } catch (_) {
         // The compositor may ignore client-side positioning requests.
       }
+      await _beforeShow();
       await windowManager.show();
       await windowManager.focus();
       _overlayVisible = true;
@@ -1026,6 +1028,8 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
   /// title that a runtime window rule floats, sizes, centers and pins at map
   /// time. Dispatchers repeat that placement if the rule is unavailable.
   Future<void> _showHyprlandOverlay() async {
+    // Asked alongside the placement below, so it adds no wait.
+    final animates = _hyprland.animatesWindows();
     try {
       final wasVisible = await windowManager.isVisible();
       _windowSnapshot = _WindowSnapshot(
@@ -1044,8 +1048,10 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
           title: _overlayTitle,
           width: _overlaySize.width.toInt(),
           height: _overlaySize.height.toInt());
+      await _beforeShow();
       await windowManager.show();
       _overlayVisible = true;
+      _compositorAnimates = await animates;
       final own = await _hyprland.ownWindow(_overlayTitle);
       if (own != null) {
         if (own['floating'] != true) {
@@ -1312,14 +1318,14 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
     try {
       await hotKeyManager.register(
         replacement,
-        keyDownHandler: (_) => _requestOverlay(),
+        keyDownHandler: (_) => _requestOverlay(fromShortcut: true),
       );
       _registeredHotKey = replacement;
     } catch (error) {
       if (current != null) {
         try {
           await hotKeyManager.register(current,
-              keyDownHandler: (_) => _requestOverlay());
+              keyDownHandler: (_) => _requestOverlay(fromShortcut: true));
           _registeredHotKey = current;
         } catch (_) {
           _registeredHotKey = null;
@@ -1432,9 +1438,44 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
     }
   }
 
-  Future<void> _requestOverlay() async {
+  Future<void> _requestOverlay({bool fromShortcut = false}) async {
     if (!_initialized || _closed || _onOverlayRequested == null) return;
+    if (fromShortcut) onShortcutUsed?.call();
     await _onOverlayRequested!.call();
+  }
+
+  /// The global shortcut fired (not `--overlay`): Arcade Link's
+  /// `shortcut.used` event, which Tools' tour listens for.
+  void Function()? onShortcutUsed;
+
+  /// Awaited right before the picker's window is shown, so it shows with its
+  /// first frame already painted (PERF-3).
+  Future<void> Function()? beforeOverlayShows;
+
+  Future<void> _beforeShow() async {
+    try {
+      await beforeOverlayShows?.call();
+    } catch (_) {
+      // Showing the picker never depends on this.
+    }
+  }
+
+  /// Whether the compositor animates the picker's window as it maps
+  /// (Hyprland with its animations on). Then the picker skips its own
+  /// entrance, so only one plays (motion spec v2). Read again on every show;
+  /// this is the last answer.
+  bool get compositorAnimatesPicker => _compositorAnimates;
+  bool _compositorAnimates = false;
+
+  /// Remembers the window that has focus now as the paste target (for a
+  /// paste that another Arcade app asked for, after its own window closed).
+  Future<void> rememberFocusedTarget() async {
+    if (Platform.isLinux && _isWayland && _isHyprland) {
+      final target = await _hyprland.captureTarget();
+      _hyprland.target = target.pid == pid ? null : target;
+      return;
+    }
+    await _rememberTarget();
   }
 
   String? _shortcutConflict(DesktopShortcut shortcut) {
