@@ -231,7 +231,12 @@ def main():
         assert icon, "missing icon after re-registration"
         exported = dbus.Interface(watcher.bus.get_object(name, str(properties.Get(ITEM, "Menu"))), MENU)
         _, layout = exported.GetLayout(dbus.Int32(0), dbus.Int32(-1), dbus.Array([], signature="s"))
-        labels = {str(node[1]["label"]): int(node[0]) for node in layout[2] if "label" in node[1]}
+        # Link 1.4 moved Restart into a Troubleshooting submenu: read every level.
+        def flatten(nodes):
+            for node in nodes:
+                yield node
+                yield from flatten(node[2])
+        labels = {str(node[1]["label"]): int(node[0]) for node in flatten(layout[2]) if "label" in node[1]}
         # "Settings" from the 0.4 overhaul (STANDARD §8); older apps say "Open Settings".
         assert {"Restart Arcade " + app.title(), "Quit Arcade " + app.title()} <= labels.keys()
         assert labels.keys() & {"Settings", "Open Settings"}

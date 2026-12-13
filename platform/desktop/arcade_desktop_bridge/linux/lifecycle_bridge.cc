@@ -110,21 +110,30 @@ void ConnectWindow(LinuxLifecycle* state) {
 
 void ViewMapped(GtkWidget*, gpointer data) { ConnectWindow(static_cast<LinuxLifecycle*>(data)); }
 
-// The standard tray order (STANDARD §8): open, Settings, separator,
-// app-level actions, Quit last.
-constexpr gint kMenuItems = 6;
-constexpr const char* kMenuLabels[] = {"", "Open Arcade Clipboard", "Settings", "", "Private mode",
-                                       "Restart Arcade Clipboard", "Quit Arcade Clipboard"};
-constexpr const char* kMenuActions[] = {nullptr, "showMainWindow", "showSettings", nullptr, "privateModeRequested",
-                                        "restartRequested", "quitRequested"};
+// The standard tray (Link 1.4 SPEC §8.3): Open, Settings, the app's own
+// items, Troubleshooting ▸ (Restart, About), separator, Quit last.
+// Items 1-6 are the top level; 7 and 8 are the Troubleshooting submenu.
+constexpr gint kMenuItems = 8;
+constexpr gint kTopLevelItems = 6;
+constexpr const char* kMenuLabels[] = {"", "Open Arcade Clipboard", "Settings", "Private mode", "Troubleshooting", "",
+                                       "Quit Arcade Clipboard", "Restart Arcade Clipboard", "About Arcade Clipboard"};
+constexpr const char* kMenuActions[] = {nullptr, "showMainWindow", "showSettings", "privateModeRequested", nullptr, nullptr,
+                                        "quitRequested", "restartRequested", "aboutRequested"};
 
-constexpr gint kSeparatorItem = 3;
-constexpr gint kPrivateModeItem = 4;
+constexpr gint kPrivateModeItem = 3;
+constexpr gint kTroubleshootingItem = 4;
+constexpr gint kSeparatorItem = 5;
+constexpr gint kTroubleshootingFirst = 7;
 
 GVariant* MenuProperties(const LinuxLifecycle* state, gint id) {
   GVariantBuilder properties;
   g_variant_builder_init(&properties, G_VARIANT_TYPE("a{sv}"));
   if (id == 0) {
+    g_variant_builder_add(&properties, "{sv}", "children-display", g_variant_new_string("submenu"));
+  } else if (id == kTroubleshootingItem) {
+    g_variant_builder_add(&properties, "{sv}", "label", g_variant_new_string(kMenuLabels[id]));
+    g_variant_builder_add(&properties, "{sv}", "enabled", g_variant_new_boolean(TRUE));
+    g_variant_builder_add(&properties, "{sv}", "visible", g_variant_new_boolean(TRUE));
     g_variant_builder_add(&properties, "{sv}", "children-display", g_variant_new_string("submenu"));
   } else if (id == kSeparatorItem) {
     g_variant_builder_add(&properties, "{sv}", "type", g_variant_new_string("separator"));
@@ -144,7 +153,11 @@ GVariant* MenuLayout(const LinuxLifecycle* state, gint id) {
   GVariantBuilder children;
   g_variant_builder_init(&children, G_VARIANT_TYPE("av"));
   if (id == 0) {
-    for (gint child = 1; child <= kMenuItems; ++child) g_variant_builder_add(&children, "v", MenuLayout(state, child));
+    for (gint child = 1; child <= kTopLevelItems; ++child) g_variant_builder_add(&children, "v", MenuLayout(state, child));
+  } else if (id == kTroubleshootingItem) {
+    for (gint child = kTroubleshootingFirst; child <= kMenuItems; ++child) {
+      g_variant_builder_add(&children, "v", MenuLayout(state, child));
+    }
   }
   return g_variant_new("(i@a{sv}@av)", id, MenuProperties(state, id), g_variant_builder_end(&children));
 }

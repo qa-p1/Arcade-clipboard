@@ -169,6 +169,18 @@ class _ClipboardPageState extends State<_ClipboardPage> {
         _Messages(controller: controller),
         WaitingPhoto(controller: controller),
         LinkWorkStatus(controller: controller),
+        if (controller.whatsNewVisible)
+          Padding(
+            padding: const EdgeInsets.only(bottom: ArcadeTokens.space12),
+            child: ArcadeNotice(
+                AppController.whatsNew.points.map((p) => '• $p').join('\n'),
+                title:
+                    "What's new in Arcade Clipboard ${AppController.whatsNew.minor}",
+                action: ArcadeButton(
+                    label: 'Got it',
+                    small: true,
+                    onPressed: controller.dismissWhatsNew)),
+          ),
         if (paused)
           Padding(
             padding: const EdgeInsets.only(bottom: ArcadeTokens.space12),

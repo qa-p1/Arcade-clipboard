@@ -143,7 +143,14 @@ jobs:
           sudo apt-get install -y xdotool python3-dbus python3-gi dbus-x11 gnome-keyring
           # The Link release Cargo.toml pins, so the isolated runner and the arcade-link peer match the app.
           link_tag=$(sed -n 's/^arcade-link = .*tag = "\([^"]*\)".*/\1/p' Cargo.toml)
-          git -c advice.detachedHead=false clone -q --depth 1 --branch "$link_tag" https://github.com/qa-p1/Arcade-Link "$RUNNER_TEMP/link"
+          link_rev=$(sed -n 's/^arcade-link = .*rev = "\([0-9a-f]*\)".*/\1/p' Cargo.toml)
+          if [ -n "$link_rev" ]; then
+            # Pinned to a commit between Link releases.
+            git -c advice.detachedHead=false clone -q https://github.com/qa-p1/Arcade-Link "$RUNNER_TEMP/link"
+            git -C "$RUNNER_TEMP/link" -c advice.detachedHead=false checkout -q "$link_rev"
+          else
+            git -c advice.detachedHead=false clone -q --depth 1 --branch "$link_tag" https://github.com/qa-p1/Arcade-Link "$RUNNER_TEMP/link"
+          fi
           cargo build --release --manifest-path "$RUNNER_TEMP/link/Cargo.toml" -p arcade-link-cli
       - name: AppImage install, repair and uninstall (isolated D-Bus and Xvfb)
         run: |

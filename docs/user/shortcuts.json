@@ -10,7 +10,7 @@
         {
           "id": "picker",
           "title": "Open the clipboard picker",
-          "keys": { "default": "Ctrl+Alt+V" },
+          "keys": { "default": "Ctrl+Alt+V", "macos": "Alt+Super+V" },
           "rebindable": true
         }
       ]

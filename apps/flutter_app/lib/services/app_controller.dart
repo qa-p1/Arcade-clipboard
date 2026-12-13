@@ -53,6 +53,9 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   /// Bumped when the tray asks for the Settings page.
   final ValueNotifier<int> settingsRequests = ValueNotifier(0);
 
+  /// Settings should scroll to About once it is shown (tray › Troubleshooting › About).
+  final ValueNotifier<bool> aboutRequested = ValueNotifier(false);
+
   /// Whether the picker's window is on screen, so its entrance plays where
   /// it can be seen.
   final ValueNotifier<bool> overlayOnScreen = ValueNotifier(false);
@@ -149,6 +152,27 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// "0.3.0", from the Rust core; null until it answers.
   String? get appVersion => _appVersion;
+
+  /// The card after an update, once per minor version; a new profile skips it.
+  static const whatsNew = (
+    minor: '1.3',
+    points: [
+      'The picker learns the clips you pick and has quick filters.',
+      'Space previews a clip in Arcade Look.',
+      'Your clips can show up in Arcade Find (never in Private mode, never passwords or keys).',
+      'Tray › Troubleshooting holds Restart and About.',
+    ],
+  );
+  bool get whatsNewVisible => _whatsNewVisible;
+  bool _whatsNewVisible = false;
+
+  Future<void> dismissWhatsNew() async {
+    _whatsNewVisible = false;
+    notifyListeners();
+    final prefs = await AppSettings.instance();
+    await prefs.setString('whats_new_seen', whatsNew.minor);
+  }
+
   String? _appVersion;
   String get relayUrl => _relayUrl;
   bool get backgroundEnabled => _backgroundEnabled;
@@ -325,14 +349,25 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       // A profile from before 0.3.0 keeps the shortcut it had then, even if
       // it never saved one; new profiles get the shared default.
       final existingProfile = prefs.containsKey('device_name');
+      final seen = prefs.getString('whats_new_seen');
+      if (!existingProfile) {
+        await prefs.setString('whats_new_seen', whatsNew.minor);
+      } else if (seen != whatsNew.minor) {
+        _whatsNewVisible = true;
+      }
       final deviceName = prefs.getString('device_name') ?? _defaultDeviceName();
       await prefs.setString('device_name', deviceName);
       var savedShortcut = prefs.getString('mesh_shortcut');
-      if (savedShortcut == null && existingProfile) {
-        savedShortcut = DesktopAdapter.previousDefaultShortcut;
+      if (savedShortcut == null) {
+        // A new profile keeps the default it started with, so a later default
+        // (macOS ⌥⌘V) changes only new installs; before, its second start
+        // looked like a pre-0.3 profile and switched to the old default.
+        savedShortcut = existingProfile
+            ? DesktopAdapter.previousDefaultShortcut
+            : DesktopAdapter.defaultShortcut;
         await prefs.setString('mesh_shortcut', savedShortcut);
       }
-      _shortcut = savedShortcut ?? DesktopAdapter.defaultShortcut;
+      _shortcut = savedShortcut;
       _themeMode = switch (prefs.getString('appearance_mode')) {
         'light' => ThemeMode.light,
         'dark' => ThemeMode.dark,
@@ -394,6 +429,10 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
           _desktop.setRichCaptureHandler(_captureRichFromDesktop);
           _desktop.onQuit = shutdown;
           _desktop.onOpenSettings = () => settingsRequests.value++;
+          _desktop.onOpenAbout = () {
+            aboutRequested.value = true;
+            settingsRequests.value++;
+          };
           _link.onQuit = _desktop.quit;
           _link.onShow = _desktop.showMainWindow;
           _link.onOverlay = openOverlay;

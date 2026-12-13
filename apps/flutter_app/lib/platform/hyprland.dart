@@ -55,8 +55,9 @@ class Hyprland {
       if (result.exitCode != 0) return true;
       final option = jsonDecode(result.stdout as String);
       if (option is Map && option['int'] is int) return option['int'] != 0;
-      if (option is Map && option['bool'] is bool)
+      if (option is Map && option['bool'] is bool) {
         return option['bool'] as bool;
+      }
     } catch (_) {
       // Unreadable: assume the compositor animates.
     }

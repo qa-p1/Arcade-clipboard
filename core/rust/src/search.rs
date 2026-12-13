@@ -19,11 +19,14 @@ pub(crate) const SCAN_BUDGET_MS: u64 = 60;
 /// A title is one line of at most this many characters; a subtitle stays short.
 const TITLE_CHARS: usize = 80;
 
-/// Section title and kinds, for the manifest's `search` field (written once the Link pin moves to 1.4.0, whose
-/// manifest has the field).
-#[cfg_attr(not(test), allow(dead_code))]
+/// The manifest's `search` field while Link is on: a live provider, section "Clips", kind `clip`.
+pub(crate) fn provider(link_enabled: bool) -> Option<arcade_link::search::SearchProvider> {
+    link_enabled.then(|| arcade_link::search::SearchProvider::live("Clips", &["clip"]))
+}
+
+#[cfg(test)]
 pub(crate) fn manifest_field() -> Value {
-    json!({"mode": "live", "title": "Clips", "kinds": ["clip"]})
+    serde_json::to_value(provider(true)).unwrap()
 }
 
 /// MIME types that password managers and the system put on secrets they copy. Clipboard doesn't keep such clips

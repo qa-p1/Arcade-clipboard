@@ -218,10 +218,15 @@ int main() {
   GVariant* children = g_variant_get_child_value(layout, 2);
   assert(g_variant_n_children(children) == 6);
   g_variant_unref(children);
-  // The standard tray order and wording (STANDARD §8).
-  const char* expected[] = {"Open Arcade Clipboard", "Settings", nullptr, "Private mode", "Restart Arcade Clipboard",
-                            "Quit Arcade Clipboard"};
-  for (gint id = 1; id <= 6; ++id) {
+  // The standard tray order and wording (Link 1.4 SPEC §8.3); 7 and 8 are under Troubleshooting.
+  const char* expected[] = {"Open Arcade Clipboard", "Settings", "Private mode", "Troubleshooting", nullptr,
+                            "Quit Arcade Clipboard", "Restart Arcade Clipboard", "About Arcade Clipboard"};
+  GVariant* troubleshooting = g_variant_ref_sink(MenuLayout(&lifecycle, kTroubleshootingItem));
+  GVariant* nested = g_variant_get_child_value(troubleshooting, 2);
+  assert(g_variant_n_children(nested) == 2);
+  g_variant_unref(nested);
+  g_variant_unref(troubleshooting);
+  for (gint id = 1; id <= 8; ++id) {
     GVariant* properties = g_variant_ref_sink(MenuProperties(&lifecycle, id));
     const gchar* label = nullptr;
     const gchar* type = nullptr;

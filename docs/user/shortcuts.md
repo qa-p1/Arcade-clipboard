@@ -2,7 +2,7 @@
 
 | Action | Linux | Windows | macOS |
 | --- | --- | --- | --- |
-| Open the clipboard picker | Ctrl+Alt+V | Ctrl+Alt+V | ⌃⌥V |
+| Open the clipboard picker | Ctrl+Alt+V | Ctrl+Alt+V | ⌥⌘V |
 
 ## Clip picker
 

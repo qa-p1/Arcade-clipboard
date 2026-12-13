@@ -208,6 +208,9 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
   /// Shows the Settings page (the tray's Open Settings item and click).
   void Function()? onOpenSettings;
 
+  /// Tray › Troubleshooting › About: Settings at its About section.
+  void Function()? onOpenAbout;
+
   /// The tray's Private mode item.
   Future<void> Function()? onTogglePrivateMode;
 
@@ -330,8 +333,10 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
         detail: 'Desktop integration has not been initialized.',
       );
 
-  /// The default on every desktop (STANDARD §10): Ctrl+Alt+V, ⌃⌥V on macOS.
-  static const String defaultShortcut = 'CTRL+ALT+V';
+  /// The default for new profiles: Ctrl+Alt+V, and ⌥⌘V on macOS (Arcade's
+  /// macOS shortcut family, Link 1.4 SHORTCUTS.md).
+  static String get defaultShortcut =>
+      Platform.isMacOS ? 'ALT+CMD+V' : 'CTRL+ALT+V';
 
   /// The default before 0.3.0, which profiles from then keep.
   static String get previousDefaultShortcut =>
@@ -442,6 +447,9 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
         await restart();
       } else if (action == 'privateModeRequested') {
         await onTogglePrivateMode?.call();
+      } else if (action == 'aboutRequested') {
+        await showMainWindow();
+        onOpenAbout?.call();
       }
     });
     _initialized = true;

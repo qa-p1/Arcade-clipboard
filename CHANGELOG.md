@@ -17,16 +17,31 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - **Quick filters in the picker: All, Links, Code, Images, Files.** Press Tab and Shift+Tab to step through them, or
   Ctrl+1 to Ctrl+5 (⌘1 to ⌘5 on macOS); the search keeps focus and the list doesn't move. Code catches snippets,
   JSON and shell commands.
+- **Your clips in Arcade Find** (Link 1.4 search provider), with privacy rules: only queries of two or more
+  characters, nothing in Private mode, never a clip that looks like a password, key or token or that a password
+  manager marked, and only a short snippet. Picking one pastes, copies or pins it after Clipboard reads it again.
+  Off with Link.
+- **What's new** card at the top of History after an update, once per version; a new install skips it.
+- **Tray › Troubleshooting** holds Restart and About (About opens Settings at About), on Linux, Windows and macOS.
+- Link status reports how long the picker takes to show (`firstFrameMs`: last and p95 of the last 20), and pressing
+  the picker shortcut announces `shortcut.used` for Arcade Tools' tour.
 - **Space previews the selected clip in Arcade Look** while the search is empty: images, files and links, when Look
   is installed and Clipboard's Link is on. Elsewhere Space types a space as before. The hint bar shows it when it
   applies.
 
 ### Changed
+- **New macOS installs use ⌥⌘V** for the picker (Arcade's macOS shortcut family). Existing installs keep theirs.
+- On Hyprland the picker plays one entrance: its own fade is skipped when Hyprland already animates windows.
+- Picker text is never smaller than 14 px, whatever the system text scale.
 - The picker follows the Arcade motion spec: it fades in and scales up from 97 % over 160 ms once its window is on
   screen, takes keys from its first frame, and doesn't animate at all when the system asks for reduced motion. Moving
   the selection with the keyboard no longer animates the scroll.
 - Lists stop at their ends on Linux, Windows and macOS, without the overscroll stretch or the macOS bounce, as in
   the other Arcade apps. Phones keep their own feel.
+
+### Fixed
+- A new install no longer switched to the pre-0.3 shortcut on its second start (Ctrl+Shift+Space on Linux, ⇧⌘V on
+  macOS) when it had never saved one.
 
 ## [1.2.1] - 2026-12-11
 

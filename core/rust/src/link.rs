@@ -621,10 +621,7 @@ impl ClipboardHandler {
     /// `search.query` (Link 1.4 search provider): clips matching the query, as short snippets. Answers nothing for
     /// a query under two characters or in Private mode, and never a clip that looks like a secret. The scan of the
     /// encrypted history stops after [`crate::search::SCAN_BUDGET_MS`], so callers get an answer in time.
-    // Routed by Link 1.4's search hooks once the Link pin moves to 1.4.0; Link 1.2.0's server has no way to
-    // answer a method outside its own list.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn search_query(&self, params: &Value) -> Result<Value, LinkError> {
+    pub(crate) fn query_clips(&self, params: &Value) -> Result<Value, LinkError> {
         let query = match crate::search::Query::parse(params) {
             Ok(Some(query)) => query,
             Ok(None) => return Ok(json!({ "items": [] })),
@@ -651,11 +648,11 @@ impl ClipboardHandler {
 
     /// `search.run`: reads the clip again by id (never the caller's copy) and pastes, copies or pins it. Paste and
     /// copy happen in the UI, which owns the system clipboard.
-    // Routed by Link 1.4's search hooks once the Link pin moves to 1.4.0; Link 1.2.0's server has no way to
-    // answer a method outside its own list.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn search_run(&self, params: &Value) -> Result<Value, LinkError> {
-        let (id, action) = crate::search::run_target(params).map_err(LinkError::denied)?;
+    pub(crate) fn run_clip(&self, params: &Value) -> Result<Value, LinkError> {
+        let (id, action) = crate::search::run_target(params).map_err(|reason| match reason {
+            "unknown_action" => LinkError::not_found("Arcade Clipboard has no such action"),
+            other => LinkError::denied(other),
+        })?;
         let core = self.core()?;
         let (paused, item) = self
             .runtime
@@ -669,11 +666,9 @@ impl ClipboardHandler {
             return Err(LinkError::denied("private_mode"));
         }
         let Some(item) = item.filter(crate::search::shareable) else {
-            return Err(LinkError::new(
-                arcade_link::ErrorCode::Unavailable,
+            return Err(LinkError::not_found(
                 "That clip is no longer in Arcade Clipboard",
-            )
-            .with_reason("not_found"));
+            ));
         };
         match action.as_str() {
             "pin" => {
@@ -843,7 +838,34 @@ impl Handler for ClipboardHandler {
             "app.shortcuts.set".into(),
             "app.settings.export".into(),
             "app.settings.import".into(),
+            arcade_link::wire::method::SEARCH_QUERY.into(),
+            arcade_link::wire::method::SEARCH_RUN.into(),
         ]
+    }
+
+    // Link 1.4 search provider: the typed hooks over the JSON answers above, which keep their own checks
+    // (Private mode, secrets, snippets) and their tests.
+    fn search_query(
+        &self,
+        query: &arcade_link::search::SearchQuery,
+    ) -> Result<Vec<arcade_link::search::SearchItem>, LinkError> {
+        let params = serde_json::to_value(query).map_err(|e| LinkError::internal(e.to_string()))?;
+        let answer = self.query_clips(&params)?;
+        serde_json::from_value(answer["items"].clone())
+            .map_err(|e| LinkError::internal(e.to_string()))
+    }
+
+    fn search_run(
+        &self,
+        request: &arcade_link::search::SearchRunRequest,
+    ) -> Result<arcade_link::search::SearchRunReply, LinkError> {
+        let params = json!({
+            "item": request.item,
+            "action": request.action,
+            "context": {"source": request.context.source, "interactive": request.context.interactive},
+        });
+        self.run_clip(&params)?;
+        Ok(arcade_link::search::SearchRunReply::Done)
     }
 
     fn settings(&self) -> Result<(), LinkError> {
@@ -1030,6 +1052,7 @@ fn manifest_document(
                 gives: None,
             },
         ],
+        search: crate::search::provider(settings.enabled),
         ..ManifestAdditions::default()
     };
     ManifestDocument {
@@ -1050,6 +1073,7 @@ pub fn printed_document(settings: &LinkSettings) -> ManifestDocument {
                 version: env!("CARGO_PKG_VERSION").into(),
             }),
             install: Some(install_method(&Locations::discover())),
+            search: crate::search::provider(settings.enabled),
             ..ManifestAdditions::default()
         },
     }
@@ -1602,8 +1626,8 @@ mod tests {
         let call = |method: &'static str, params: Value| {
             let handler = handler.clone();
             tokio::task::spawn_blocking(move || match method {
-                "query" => handler.search_query(&params),
-                _ => handler.search_run(&params),
+                "query" => handler.query_clips(&params),
+                _ => handler.run_clip(&params),
             })
         };
         let rows = call(

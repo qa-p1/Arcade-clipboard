@@ -17,18 +17,34 @@ class _SettingsPageState extends State<_SettingsPage> {
   final FocusNode _relayFocus = FocusNode();
   String? _relayError;
   Future<AboutInfo>? _about;
+  final GlobalKey _aboutKey = GlobalKey();
 
   @override
   void initState() {
     super.initState();
+    widget.controller.aboutRequested.addListener(_showAbout);
+    _showAbout();
     _relayFocus.addListener(() {
       if (!_relayFocus.hasFocus) _applyRelay();
     });
     _about = widget.controller.loadAbout();
   }
 
+  /// Scrolls to About when the tray asked for it, once the page is laid out.
+  void _showAbout() {
+    if (!widget.controller.aboutRequested.value) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final about = _aboutKey.currentContext;
+      if (!mounted || about == null) return;
+      widget.controller.aboutRequested.value = false;
+      Scrollable.ensureVisible(about,
+          duration: const Duration(milliseconds: 180), curve: Curves.easeOut);
+    });
+  }
+
   @override
   void dispose() {
+    widget.controller.aboutRequested.removeListener(_showAbout);
     _relay.dispose();
     _relayFocus.dispose();
     super.dispose();
@@ -304,6 +320,7 @@ class _SettingsPageState extends State<_SettingsPage> {
 
       // 6. About
       FutureBuilder<AboutInfo>(
+        key: _aboutKey,
         future: _about,
         builder: (context, snapshot) {
           final about = snapshot.data;

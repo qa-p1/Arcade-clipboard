@@ -482,23 +482,27 @@ std::optional<LRESULT> WindowsSupport::WindowProc(HWND window, UINT message, WPA
     POINT point = {};
     GetCursorPos(&point);
     HMENU menu = CreatePopupMenu();
-    // The tray menu every Arcade app has.
-    // The standard tray order (STANDARD §8): open, Settings, separator,
-    // app-level actions, Quit last.
+    // The tray menu every Arcade app has (Link 1.4 SPEC §8.3): Open, Settings,
+    // the app's own items, Troubleshooting (Restart, About), separator, Quit.
     AppendMenuW(menu, MF_STRING, 1, L"Open Arcade Clipboard");
     AppendMenuW(menu, MF_STRING, 3, L"Settings");
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING | (private_mode_ ? MF_CHECKED : MF_UNCHECKED), 5, L"Private mode");
-    AppendMenuW(menu, MF_STRING, 4, L"Restart Arcade Clipboard");
+    HMENU troubleshooting = CreatePopupMenu();
+    AppendMenuW(troubleshooting, MF_STRING, 4, L"Restart Arcade Clipboard");
+    AppendMenuW(troubleshooting, MF_STRING, 6, L"About Arcade Clipboard");
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(troubleshooting), L"Troubleshooting");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, 2, L"Quit Arcade Clipboard");
     SetForegroundWindow(window);
     const UINT selected = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x, point.y, 0, window, nullptr);
+    // Destroying the menu destroys the submenu attached with MF_POPUP.
     DestroyMenu(menu);
     if (selected == 1) channel_->InvokeMethod("showMainWindow", nullptr);
     if (selected == 2) channel_->InvokeMethod("quitRequested", nullptr);
     if (selected == 3) channel_->InvokeMethod("showSettings", nullptr);
     if (selected == 4) channel_->InvokeMethod("restartRequested", nullptr);
     if (selected == 5) channel_->InvokeMethod("privateModeRequested", nullptr);
+    if (selected == 6) channel_->InvokeMethod("aboutRequested", nullptr);
     PostMessageW(window, WM_NULL, 0, 0);
   }
   return 0;
