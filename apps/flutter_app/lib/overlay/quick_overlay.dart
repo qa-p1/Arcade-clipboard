@@ -372,20 +372,28 @@ class _MeshOverlayState extends State<MeshOverlay>
                                 vertical: ArcadeTokens.space6),
                             decoration: BoxDecoration(
                                 border: Border(top: BorderSide(color: c.line))),
-                            child: Wrap(
-                                spacing: ArcadeTokens.space6,
-                                runSpacing: ArcadeTokens.space6,
-                                children: [
-                                  for (final action in controller
-                                      .linkActions(items[selectedIndex]))
-                                    _OverlayLinkAction(
-                                      action: action,
-                                      onPressed: action.enabled
-                                          ? () => controller.invokeItemAction(
-                                              items[selectedIndex], action)
-                                          : null,
-                                    ),
-                                ]),
+                            // One row that scrolls sideways: with many Arcade
+                            // apps installed a wrapping bar grew until it
+                            // pushed the clip list out of the picker.
+                            child: SingleChildScrollView(
+                              key: const ValueKey('picker-link-actions'),
+                              scrollDirection: Axis.horizontal,
+                              child: Row(children: [
+                                for (final (index, action) in controller
+                                    .linkActions(items[selectedIndex])
+                                    .indexed) ...[
+                                  if (index > 0)
+                                    const SizedBox(width: ArcadeTokens.space6),
+                                  _OverlayLinkAction(
+                                    action: action,
+                                    onPressed: action.enabled
+                                        ? () => controller.invokeItemAction(
+                                            items[selectedIndex], action)
+                                        : null,
+                                  ),
+                                ],
+                              ]),
+                            ),
                           ),
                         ArcadeHintBar([
                           (const ['↵'], enterLabel),

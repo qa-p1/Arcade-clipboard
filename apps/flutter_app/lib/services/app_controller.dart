@@ -475,7 +475,10 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
           }
           await _syncDesktopCaptureEnabled();
           if (_desktopCapabilities?.globalShortcut == true) {
-            await _desktop.configureShortcut(_shortcut);
+            // An empty shortcut was cleared (SPEC 8.5); nothing to register.
+            if (_shortcut.isNotEmpty) {
+              await _desktop.configureShortcut(_shortcut);
+            }
           } else {
             final notice = _desktopCapabilities?.detail.isNotEmpty == true
                 ? _desktopCapabilities!.detail
@@ -1141,25 +1144,43 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
             : 'Desktop clipboard capture is off.';
       });
 
-  Future<void> configureShortcut(String shortcut) async => _perform(() async {
-        final cleaned = shortcut.trim();
-        if (cleaned.isEmpty) {
-          throw const AppActionException('Enter a shortcut combination.');
-        }
-        if (!_desktopReady || _desktopCapabilities?.globalShortcut != true) {
+  /// Saves and registers the picker shortcut; an empty one clears it (the
+  /// picker stays in the tray menu and `arcade-clipboard --overlay`).
+  Future<void> configureShortcut(String shortcut) async =>
+      _perform(() => _applyShortcut(shortcut.trim()));
+
+  /// "Take it from `App`" (Link 1.4): the other app lets go of the chord
+  /// first, so registering it here doesn't meet it still held.
+  Future<void> takeShortcut(
+          String shortcut, String appId, String shortcutId) async =>
+      _perform(() async {
+        final refused = await _link.releaseShortcut(appId, shortcutId);
+        if (refused != null) {
           throw AppActionException(
-            _desktopCapabilities?.detail.isNotEmpty == true
-                ? _desktopCapabilities!.detail
-                : 'Global shortcuts are available on desktop.',
-          );
+              "$refused didn't give up the shortcut. Change it in $refused, or choose another.");
         }
-        await _desktop.configureShortcut(cleaned);
-        final prefs = await AppSettings.instance();
-        await prefs.setString('mesh_shortcut', cleaned);
-        _shortcut = cleaned;
-        unawaited(_link.configure(cleaned).catchError((Object _) {}));
-        _notice = 'Shortcut updated.';
+        await _applyShortcut(shortcut.trim());
       });
+
+  Future<void> _applyShortcut(String cleaned) async {
+    if (!_desktopReady || _desktopCapabilities?.globalShortcut != true) {
+      throw AppActionException(
+        _desktopCapabilities?.detail.isNotEmpty == true
+            ? _desktopCapabilities!.detail
+            : 'Global shortcuts are available on desktop.',
+      );
+    }
+    if (cleaned.isEmpty) {
+      await _desktop.clearShortcut();
+    } else {
+      await _desktop.configureShortcut(cleaned);
+    }
+    final prefs = await AppSettings.instance();
+    await prefs.setString('mesh_shortcut', cleaned);
+    _shortcut = cleaned;
+    unawaited(_link.configure(cleaned).catchError((Object _) {}));
+    _notice = cleaned.isEmpty ? 'Shortcut cleared.' : 'Shortcut updated.';
+  }
 
   /// macOS first run from a disk image or Downloads: offer the move to
   /// Applications. `true` when this copy is relaunching from Applications.
@@ -1197,7 +1218,12 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
             'Bind `arcade-clipboard --overlay` in your desktop\'s keyboard settings.',
       };
     }
-    await _desktop.configureShortcut(accelerator);
+    // An empty accelerator clears the binding (SPEC 8.5: another app took it).
+    if (accelerator.isEmpty) {
+      await _desktop.clearShortcut();
+    } else {
+      await _desktop.configureShortcut(accelerator);
+    }
     final prefs = await AppSettings.instance();
     await prefs.setString('mesh_shortcut', accelerator);
     _shortcut = accelerator;

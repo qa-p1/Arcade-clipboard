@@ -941,6 +941,25 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
     ));
   }
 
+  /// Lets go of the picker shortcut (SPEC 8.5: an empty `app.shortcuts.set`,
+  /// or another Arcade app taking the chord). The picker stays reachable from
+  /// the tray and `arcade-clipboard --overlay`.
+  Future<void> clearShortcut() async {
+    if (!_initialized || _closed) return;
+    final registered = _registeredHotKey;
+    _registeredHotKey = null;
+    if (registered != null) {
+      try {
+        await hotKeyManager.unregister(registered);
+      } catch (error) {
+        _registeredHotKey = registered;
+        throw DesktopIntegrationException(
+            "Couldn't release the shortcut. $error");
+      }
+    }
+    await _hyprland.removeShortcut();
+  }
+
   String _mainTitle = 'Arcade Clipboard';
 
   /// The window title, "`<Page>` — Arcade Clipboard" (STANDARD §8.1). The
@@ -1614,6 +1633,23 @@ class DesktopShortcut {
       'insert' => PhysicalKeyboardKey.insert,
       'home' => PhysicalKeyboardKey.home,
       'end' => PhysicalKeyboardKey.end,
+      'pageup' => PhysicalKeyboardKey.pageUp,
+      'pagedown' => PhysicalKeyboardKey.pageDown,
+      'up' => PhysicalKeyboardKey.arrowUp,
+      'down' => PhysicalKeyboardKey.arrowDown,
+      'left' => PhysicalKeyboardKey.arrowLeft,
+      'right' => PhysicalKeyboardKey.arrowRight,
+      'minus' => PhysicalKeyboardKey.minus,
+      'equal' => PhysicalKeyboardKey.equal,
+      'bracketleft' => PhysicalKeyboardKey.bracketLeft,
+      'bracketright' => PhysicalKeyboardKey.bracketRight,
+      'backslash' => PhysicalKeyboardKey.backslash,
+      'semicolon' => PhysicalKeyboardKey.semicolon,
+      'quote' => PhysicalKeyboardKey.quote,
+      'backquote' => PhysicalKeyboardKey.backquote,
+      'comma' => PhysicalKeyboardKey.comma,
+      'period' => PhysicalKeyboardKey.period,
+      'slash' => PhysicalKeyboardKey.slash,
       _ => throw const DesktopIntegrationException(
           'That key is not supported. Use a letter, number, F1–F24, or a supported navigation key.'),
     };
@@ -1632,6 +1668,23 @@ class DesktopShortcut {
         'TAB' => 'Tab',
         'BACKSPACE' => 'BackSpace',
         'DELETE' => 'Delete',
+        'PAGEUP' => 'Prior',
+        'PAGEDOWN' => 'Next',
+        'UP' => 'Up',
+        'DOWN' => 'Down',
+        'LEFT' => 'Left',
+        'RIGHT' => 'Right',
+        'MINUS' => 'minus',
+        'EQUAL' => 'equal',
+        'BRACKETLEFT' => 'bracketleft',
+        'BRACKETRIGHT' => 'bracketright',
+        'BACKSLASH' => 'backslash',
+        'SEMICOLON' => 'semicolon',
+        'QUOTE' => 'apostrophe',
+        'BACKQUOTE' => 'grave',
+        'COMMA' => 'comma',
+        'PERIOD' => 'period',
+        'SLASH' => 'slash',
         _ => keyName.toUpperCase(),
       };
 
@@ -1673,6 +1726,23 @@ class DesktopShortcut {
       'INSERT' => 'INSERT',
       'HOME' => 'HOME',
       'END' => 'END',
+      'PAGEUP' || 'PAGE_UP' || 'PRIOR' => 'PAGEUP',
+      'PAGEDOWN' || 'PAGE_DOWN' || 'NEXT' => 'PAGEDOWN',
+      'UP' || 'ARROWUP' => 'UP',
+      'DOWN' || 'ARROWDOWN' => 'DOWN',
+      'LEFT' || 'ARROWLEFT' => 'LEFT',
+      'RIGHT' || 'ARROWRIGHT' => 'RIGHT',
+      'MINUS' || '-' => 'MINUS',
+      'EQUAL' || '=' => 'EQUAL',
+      'BRACKETLEFT' || '[' => 'BRACKETLEFT',
+      'BRACKETRIGHT' || ']' => 'BRACKETRIGHT',
+      'BACKSLASH' || '\\' => 'BACKSLASH',
+      'SEMICOLON' || ';' => 'SEMICOLON',
+      'QUOTE' || "'" => 'QUOTE',
+      'BACKQUOTE' || '`' => 'BACKQUOTE',
+      'COMMA' || ',' => 'COMMA',
+      'PERIOD' || '.' => 'PERIOD',
+      'SLASH' || '/' => 'SLASH',
       _ => throw const DesktopIntegrationException(
           'That key is not supported. Use a letter, number, F1–F24, or a supported navigation key.'),
     };

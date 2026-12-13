@@ -480,6 +480,46 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+      'many Arcade actions stay on one row and never push clips out of the picker',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(600, 650));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final fixture =
+        (await tester.runAsync(() => _Fixture.create(hasMesh: true)))!;
+    addTearDown(fixture.dispose);
+    // A full suite offers a dozen text actions (Box, Lens, Shelf, ...).
+    fixture.core.linkOffers = {
+      'text': [
+        for (final (index, letter) in 'CFMLINDTHSAB'.split('').indexed)
+          {
+            'peer': 'arcade.box',
+            'action': 'box.tool$index',
+            'title': 'Text tool number $index',
+            'shortcut': letter,
+            'available': true,
+          },
+      ]
+    };
+    await tester.runAsync(() => fixture.controller.link.refresh());
+    _addClips(fixture.core, [
+      ('a', 'text', 'First clip'),
+      ('b', 'text', 'Second clip'),
+    ]);
+    await fixture.controller.refreshHistory();
+    await tester.pumpWidget(ArcadeApp(controller: fixture.controller));
+    await fixture.controller.openOverlay();
+    await tester.pumpAndSettle();
+
+    expect(find.text('First clip'), findsOneWidget);
+    expect(find.text('Second clip'), findsOneWidget);
+    final bar = tester
+        .getSize(find.byKey(const ValueKey('picker-link-actions')))
+        .height;
+    expect(bar, lessThan(60));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the picker enters in 160 ms and not at all with reduced motion',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(430, 510));

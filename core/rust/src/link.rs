@@ -73,11 +73,11 @@ impl LinkSettings {
                         .collect()
                 })
                 .unwrap_or_default(),
+            // An empty shortcut is a cleared one (SPEC 8.5): still listed, with an empty accelerator.
             shortcut: value
                 .get("shortcut")
                 .and_then(Value::as_str)
-                .filter(|s| !s.trim().is_empty())
-                .map(String::from),
+                .map(|s| s.trim().to_owned()),
         }
     }
 }
@@ -787,8 +787,13 @@ impl ClipboardHandler {
         if id != "picker" {
             return Err(LinkError::denied("unknown shortcut id"));
         }
-        let normalized = arcade_link::accelerator::normalize(accelerator)
-            .map_err(|error| LinkError::denied(&error.to_string()))?;
+        // An empty accelerator clears the binding (Link 1.4, SPEC 8.5: another app took the chord).
+        let normalized = if accelerator.trim().is_empty() {
+            String::new()
+        } else {
+            arcade_link::accelerator::normalize(accelerator)
+                .map_err(|error| LinkError::denied(&error.to_string()))?
+        };
         if normalized.contains(' ') {
             return Err(LinkError::unavailable(
                 "Clipboard's picker shortcut must be one chord",
@@ -1292,6 +1297,101 @@ pub(crate) fn diagnostics() -> Value {
 /// instance over the Link. Returns whether one answered.
 pub(crate) fn quit_running() -> bool {
     call_running("app.quit", json!({ "force": true }))
+}
+
+/// Settings' check for a recorded chord (Link 1.4, SPEC 8.5): another Arcade app, the OS sheet, or a chord another
+/// program holds. Clipboard's own saved shortcut (`own`) is never a conflict with itself.
+pub(crate) fn shortcut_check(accelerator: &str, own: &str) -> Result<Value, String> {
+    let accelerator = arcade_link::accelerator::normalize(accelerator)
+        .map_err(|error| format!("This shortcut is not supported: {error}"))?;
+    let registry = arcade_link::Registry::load(&Locations::discover());
+    let own = [own];
+    let conflict = arcade_link::hotkeys::check(Some(&registry), ids::CLIPBOARD, &accelerator, &own);
+    Ok(match conflict {
+        None => json!({"conflict": null}),
+        Some(conflict) => {
+            let (app_id, shortcut_id) = match &conflict.kind {
+                arcade_link::hotkeys::ConflictKind::Arcade {
+                    app_id,
+                    shortcut_id,
+                    ..
+                } => (Some(app_id.clone()), Some(shortcut_id.clone())),
+                _ => (None, None),
+            };
+            json!({"conflict": {
+                "message": conflict.message,
+                "canOverwrite": conflict.can_overwrite(),
+                "overwriteLabel": conflict.overwrite_label(),
+                "appId": app_id,
+                "shortcutId": shortcut_id,
+            }})
+        }
+    })
+}
+
+/// "Take it from <App>": asks the peer to clear its binding (`app.shortcuts.set` with an empty accelerator), so
+/// Clipboard can register the chord next. The peer's name is returned for the message when it refuses.
+pub(crate) fn shortcut_release(app_id: &str, shortcut_id: &str) -> Value {
+    let locations = Locations::discover();
+    let me = arcade_link::PeerInfo {
+        id: ids::CLIPBOARD.into(),
+        version: env!("CARGO_PKG_VERSION").into(),
+    };
+    let released = arcade_link::hotkeys::release_from_peer(&locations, &me, app_id, shortcut_id);
+    let name = arcade_link::Registry::load(&locations)
+        .get(app_id)
+        .map(|manifest| manifest.name.clone())
+        .unwrap_or_else(|| app_id.to_owned());
+    json!({"released": released, "name": name})
+}
+
+/// While Settings records, Windows' low-level hook (Link 1.4) hears Win combinations and chords other programs
+/// hold, which Flutter's key events never see; its events reach Dart as `shortcut_record`. Each start is a
+/// generation; stopping (or the next start) ends the previous one. Returns whether the hook records.
+static RECORDING: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn shortcut_record(recording: bool) -> bool {
+    let generation = RECORDING.fetch_add(1, Ordering::SeqCst) + 1;
+    if !recording || !cfg!(windows) {
+        return false;
+    }
+    let (started, ready) = mpsc::channel();
+    std::thread::spawn(move || {
+        // The previous generation's hook may still be letting go.
+        let mut hook = None;
+        for _ in 0..20 {
+            hook = arcade_link::hotkeys::record();
+            if hook.is_some() || RECORDING.load(Ordering::SeqCst) != generation {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let _ = started.send(hook.is_some());
+        let Some(hook) = hook else { return };
+        while RECORDING.load(Ordering::SeqCst) == generation {
+            while let Some(event) = hook.try_next() {
+                use arcade_link::hotkeys::RecordEvent as E;
+                let (kind, value, done) = match event {
+                    E::Held(held) => ("held", held, false),
+                    E::Chord(chord) => ("chord", chord, true),
+                    E::Invalid(reason) => ("invalid", reason, false),
+                    E::Cancel => ("cancel", String::new(), true),
+                    E::Clear => ("clear", String::new(), true),
+                };
+                push_event(json!({"kind": "shortcut_record", "event": kind, "value": value}));
+                if done {
+                    let _ = RECORDING.compare_exchange(
+                        generation,
+                        generation + 1,
+                        Ordering::SeqCst,
+                        Ordering::SeqCst,
+                    );
+                }
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+    });
+    ready.recv_timeout(Duration::from_secs(2)).unwrap_or(false)
 }
 
 /// A second launch on Windows and macOS (and `--restart`, `--hide`, …):

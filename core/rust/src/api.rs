@@ -262,6 +262,31 @@ pub async fn call(request: String) -> Result<String, String> {
             serde_json::json!({"answered": crate::link::finish_shortcut(request, result)})
         }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        "link_shortcut_check" => {
+            let accelerator = value["accelerator"].as_str().unwrap_or_default().to_owned();
+            let own = value["own"].as_str().unwrap_or_default().to_owned();
+            tokio::task::spawn_blocking(move || crate::link::shortcut_check(&accelerator, &own))
+                .await
+                .map_err(|_| "Couldn't check the shortcut".to_string())??
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        "link_shortcut_release" => {
+            let app = value["app"].as_str().unwrap_or_default().to_owned();
+            let id = value["id"].as_str().unwrap_or_default().to_owned();
+            tokio::task::spawn_blocking(move || crate::link::shortcut_release(&app, &id))
+                .await
+                .map_err(|_| "Couldn't ask the other app".to_string())?
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        "link_shortcut_record" => {
+            let recording = value["recording"].as_bool().unwrap_or(false);
+            let hooked =
+                tokio::task::spawn_blocking(move || crate::link::shortcut_record(recording))
+                    .await
+                    .map_err(|_| "Couldn't record the shortcut".to_string())?;
+            serde_json::json!({"hooked": hooked})
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         "link_first_frame" => {
             let ms = value
                 .get("ms")
