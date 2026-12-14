@@ -270,6 +270,13 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
         _desktopCapabilities = await _desktop.requestPasteAccess();
       });
 
+  /// A new attempt (recording another shortcut) clears the last action's
+  /// error, such as an app that didn't give up a shortcut.
+  void clearActionError() {
+    _clearError('action');
+    _notifyListeners();
+  }
+
   void dismissNotice() {
     final dismissed = _notice;
     _notice = null;
@@ -429,6 +436,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
           _desktop.setRichCaptureHandler(_captureRichFromDesktop);
           _desktop.onQuit = shutdown;
           _desktop.onOpenSettings = () => settingsRequests.value++;
+          _desktop.onOverlayDismiss = dismissOverlay;
           _desktop.onOpenAbout = () {
             aboutRequested.value = true;
             settingsRequests.value++;

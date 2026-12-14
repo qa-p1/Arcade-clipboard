@@ -524,6 +524,35 @@ bool WindowsSupport::Handle(const flutter::MethodCall<Value>& call,
     else result->Success();
     return true;
   }
+  // A minimized window can report a normal placement (window_manager's isMinimized and restore read that), so
+  // un-minimizing goes through IsIconic. show=false restores the placement but keeps the window hidden: the
+  // picker borrows it at its own size without the main window flashing first.
+  if (call.method_name() == "unminimize") {
+    const Value* value = arguments == nullptr ? nullptr : Lookup(*arguments, "show");
+    const auto* boolean = value == nullptr ? nullptr : std::get_if<bool>(value);
+    const bool show = boolean != nullptr && *boolean;
+    const bool minimized = window_ != nullptr && IsIconic(window_);
+    if (minimized) {
+      if (show) {
+        ShowWindow(window_, SW_RESTORE);
+      } else {
+        // SetWindowPlacement(SW_HIDE) hides the window but leaves it minimized, so the picker's resize would
+        // be ignored. Hidden first, the minimized style is cleared and the normal rectangle put back without
+        // showing it.
+        WINDOWPLACEMENT placement{};
+        placement.length = sizeof(placement);
+        if (GetWindowPlacement(window_, &placement)) {
+          ShowWindow(window_, SW_HIDE);
+          SetWindowLongPtrW(window_, GWL_STYLE, GetWindowLongPtrW(window_, GWL_STYLE) & ~static_cast<LONG_PTR>(WS_MINIMIZE));
+          const RECT normal = placement.rcNormalPosition;
+          SetWindowPos(window_, nullptr, normal.left, normal.top, normal.right - normal.left, normal.bottom - normal.top,
+              SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_HIDEWINDOW);
+        }
+      }
+    }
+    result->Success(Value(minimized));
+    return true;
+  }
   if (call.method_name() == "launchAtLoginEnabled") {
     result->Success(Value(StartupEnabled()));
     return true;

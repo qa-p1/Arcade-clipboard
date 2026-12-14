@@ -5,6 +5,23 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **The shortcut recorder hears every chord** (Link 1.4). On Windows it records keys other apps or the system
+  would take, such as Ctrl+Alt+F while Arcade Find owns it. If another Arcade app or the system already uses a
+  chord, Settings says so and offers **Choose another** or **Take it from <App>**; the other app lets go first. It
+  records arrows, Page Up/Down, punctuation and the Windows/Super key. Backspace or Delete clears the shortcut
+  ("No shortcut"), and Esc cancels. Another app can also clear it through Link; a cleared shortcut stays cleared
+  after a restart.
+
+### Fixed
+- **The picker showed "No clips"** when Arcade apps offered many actions: their buttons wrapped onto several rows
+  and pushed the list out of the window. They now stay on one row that scrolls sideways.
+- **Windows: the main window could open off screen** after it had been minimized, or open at the picker's size.
+  Show and the tray bring it back where it was; the picker opens at its own size and centred when the window was
+  minimized, and the window goes back to minimized after the picker closes.
+- Opening the main window while the picker is up closes the picker first, instead of showing the picker in the main
+  window.
+
 ## [1.3.0] - 2026-12-11
 
 ### Added

@@ -163,6 +163,9 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
   }
 
   Future<void> showMainWindow() async {
+    // The picker shares the main window: close it first, or the main window
+    // would open showing the picker.
+    if (_overlayVisible) await onOverlayDismiss?.call();
     if (Platform.isWindows) await _bringMainWindowOnScreen();
     await windowManager.show();
     await windowManager.focus();
@@ -176,16 +179,35 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
   /// can't be seen. Restore it and put it back on screen.
   Future<void> _bringMainWindowOnScreen() async {
     try {
-      if (await windowManager.isMinimized()) await windowManager.restore();
+      await _unminimize(show: true);
       final position = await windowManager.getPosition();
       final size = await windowManager.getSize();
       if (!_usablePlacement(position, size)) {
         await windowManager.setSize(_mainWindowSize);
         await windowManager.setAlignment(Alignment.center);
       }
-    } catch (_) {
+    } catch (error) {
       // Showing the window matters more than its placement.
+      Diagnostics.log('window', 'placement not restored: $error');
     }
+  }
+
+  /// Whether the window was minimized; it no longer is. window_manager's
+  /// isMinimized can read a minimized window as normal, so Windows asks the
+  /// bridge (IsIconic) first.
+  Future<bool> _unminimize({required bool show}) async {
+    if (Platform.isWindows) {
+      try {
+        final minimized = await _bridge.unminimize(show: show);
+        Diagnostics.log('window', 'unminimize(show: $show): $minimized');
+        return minimized;
+      } on MissingPluginException {
+        // An older bridge: fall back to window_manager below.
+      }
+    }
+    if (!await windowManager.isMinimized()) return false;
+    await windowManager.restore();
+    return true;
   }
 
   static bool _usablePlacement(Offset position, Size size) =>
@@ -240,6 +262,10 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
 
   /// The tray's Private mode item.
   Future<void> Function()? onTogglePrivateMode;
+
+  /// Closes the picker (the app's state and the window's) before the main
+  /// window opens.
+  Future<void> Function()? onOverlayDismiss;
 
   /// Set on the successor started by [restart]: the old process id, which it
   /// waits for before claiming the single instance (see main.dart, main.cc).
@@ -1039,13 +1065,19 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
     try {
       // A minimized window reports its parked placement (-32000,-32000 and a
       // caption-sized rectangle on Windows); restoring that left the main
-      // window shown off screen, so it comes back minimized instead.
-      final minimized = await windowManager.isMinimized();
+      // window shown off screen. Windows un-minimizes it hidden first, so the
+      // picker gets its own size without the main window flashing, and the
+      // window goes back to minimized when the picker closes.
+      final visible = await windowManager.isVisible();
+      final minimized = Platform.isWindows
+          ? await _unminimize(show: false)
+          : await windowManager.isMinimized();
       final size = await windowManager.getSize();
       final position = await windowManager.getPosition();
-      final usable = !minimized && _usablePlacement(position, size);
+      final usable = (Platform.isWindows || !minimized) &&
+          _usablePlacement(position, size);
       _windowSnapshot = _WindowSnapshot(
-        visible: await windowManager.isVisible(),
+        visible: visible,
         minimized: minimized,
         size: usable ? size : _mainWindowSize,
         position: usable ? position : null,
@@ -1067,6 +1099,12 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
       }
       await _beforeShow();
       await windowManager.show();
+      // Windows shows a window that was minimized at its normal rectangle,
+      // whatever size it was given while hidden: size the picker again.
+      if (_windowSnapshot?.minimized == true && Platform.isWindows) {
+        await windowManager.setSize(_overlaySize);
+        await windowManager.setAlignment(Alignment.center);
+      }
       await windowManager.focus();
       _overlayVisible = true;
     } catch (error) {

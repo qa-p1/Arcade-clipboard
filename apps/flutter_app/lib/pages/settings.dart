@@ -509,6 +509,7 @@ class _ShortcutRecorderState extends State<_ShortcutRecorder> {
       _error = null;
       _conflict = null;
     });
+    widget.controller.clearActionError();
     _focus.requestFocus();
     final link = widget.controller.link;
     link.onShortcutRecord = _onRecord;

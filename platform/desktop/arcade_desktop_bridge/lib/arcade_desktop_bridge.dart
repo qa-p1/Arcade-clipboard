@@ -65,6 +65,11 @@ class ArcadeDesktopBridge {
   Future<void> setLaunchAtLogin(bool enabled) =>
       _channel.invokeMethod<void>('setLaunchAtLogin', {'enabled': enabled});
 
+  /// Windows: brings a minimized main window back to its normal placement,
+  /// shown or ([show] false) hidden. Returns whether it was minimized.
+  Future<bool> unminimize({required bool show}) async =>
+      await _channel.invokeMethod<bool>('unminimize', {'show': show}) ?? false;
+
   Future<bool> launchAtLoginEnabled() async =>
       await _channel.invokeMethod<bool>('launchAtLoginEnabled') ?? false;
 
