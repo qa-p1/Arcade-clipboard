@@ -358,7 +358,10 @@ void main() {
     expect(newCalls, isNot(contains('rank')));
     expect(fixture.controller.ranking.usesOf('a'), 1);
     final file = File('${fixture.directory.path}/picker-ranking.json');
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    // The paste is recorded without waiting for the write; give a slow disk time.
+    for (var i = 0; i < 40 && !await file.exists(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
     expect(await file.exists(), isTrue);
     expect(await file.readAsString(), isNot(contains('Alpha')));
 
