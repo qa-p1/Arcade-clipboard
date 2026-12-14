@@ -61,7 +61,9 @@ def check(bundle: Path, temp: str) -> None:
     assert result.returncode == 0, result.stderr
     manifest = json.loads(result.stdout)
     accelerators = [s.get("accelerator") for s in manifest.get("shortcuts", [])]
-    assert "CTRL+SHIFT+SPACE" in accelerators, f"the old shortcut was lost: {accelerators}"
+    # The manifest publishes SPEC 8.5's canonical notation, whatever case the
+    # old preferences saved.
+    assert "Ctrl+Shift+Space" in accelerators, f"the old shortcut was lost: {accelerators}"
 
     new = home / ".local/share/arcade/clipboard"
     assert not old.exists(), "the old folder is still there"
