@@ -119,6 +119,37 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the shortcut recorder takes Super as Linux reports it',
+      (tester) async {
+    // GTK names Super `superKey`, not `metaLeft`, so isMetaPressed stays
+    // false: Super+Alt+K used to be saved as Alt+K.
+    await tester.binding.setSurfaceSize(const Size(1180, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final fixture =
+        (await tester.runAsync(() => _Fixture.create(hasMesh: true)))!;
+    addTearDown(fixture.dispose);
+    await tester.pumpWidget(ArcadeApp(controller: fixture.controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Settings').last);
+    await tester.pumpAndSettle();
+    final recorder = find.bySemanticsLabel(RegExp(r'^Shortcut '));
+    await tester.scrollUntilVisible(recorder, 250,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    await tester.tap(recorder);
+    await tester.pump();
+    _superKey(down: true);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    _superKey(down: false);
+    await tester.pumpAndSettle();
+    expect(find.text("That key can't be a shortcut."), findsNothing);
+    expect(fixture.controller.shortcut,
+        Platform.isMacOS ? 'CMD+ALT+K' : 'ALT+SUPER+K');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
       'create a mesh, add a clip, inspect it, and filter pinned history',
       (tester) async {
@@ -659,4 +690,18 @@ Future<void> _sendWithControl(
   await tester.sendKeyEvent(key);
   await tester.sendKeyUpEvent(modifier);
   await tester.pumpAndSettle();
+}
+
+/// Super as Flutter's Linux embedder reports it: the physical Meta key with
+/// the logical `superKey`. The test simulators have no keycode for it.
+void _superKey({required bool down}) {
+  const physical = PhysicalKeyboardKey.metaLeft;
+  const logical = LogicalKeyboardKey.superKey;
+  HardwareKeyboard.instance.handleKeyEvent(down
+      ? const KeyDownEvent(
+          physicalKey: physical, logicalKey: logical, timeStamp: Duration.zero)
+      : const KeyUpEvent(
+          physicalKey: physical,
+          logicalKey: logical,
+          timeStamp: Duration.zero));
 }

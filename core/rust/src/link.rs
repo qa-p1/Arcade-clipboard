@@ -91,9 +91,15 @@ pub(crate) fn manifest(settings: &LinkSettings) -> Manifest {
     );
     m.launch.background = vec!["--background".into()];
     if let Some(s) = &settings.shortcut {
+        // Settings store CTRL+ALT+V; the file uses Link's canonical Ctrl+Alt+V (SPEC 8.5).
+        let accelerator = if s.is_empty() {
+            String::new()
+        } else {
+            arcade_link::accelerator::normalize(s).unwrap_or_else(|_| s.clone())
+        };
         m.shortcuts.push(arcade_link::manifest::Shortcut {
             id: "picker".into(),
-            accelerator: s.clone(),
+            accelerator,
         });
     }
     m.settings.link_enabled = settings.enabled;
@@ -1632,6 +1638,21 @@ mod tests {
         assert_eq!(text.as_deref(), Some(expected.as_str()));
         let printed: Value = serde_json::from_str(&expected).unwrap();
         assert_eq!(printed["id"], ids::CLIPBOARD);
+    }
+
+    #[test]
+    fn the_manifest_lists_the_shortcut_in_canonical_form() {
+        let accelerator = |shortcut: &str| {
+            let settings = LinkSettings::from_request(Some(&json!({ "shortcut": shortcut })));
+            manifest(&settings).shortcuts[0].accelerator.clone()
+        };
+        assert_eq!(accelerator("CTRL+ALT+V"), "Ctrl+Alt+V");
+        assert_eq!(accelerator("ALT+SUPER+K"), "Alt+Super+K");
+        assert_eq!(
+            accelerator(""),
+            "",
+            "a cleared shortcut stays listed, empty"
+        );
     }
 
     #[test]

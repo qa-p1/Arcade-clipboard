@@ -567,10 +567,11 @@ class _ShortcutRecorderState extends State<_ShortcutRecorder> {
     if (_hooked) return KeyEventResult.handled;
     if (event is! KeyDownEvent) return KeyEventResult.handled;
     final keyboard = HardwareKeyboard.instance;
+    final meta = _metaPressed(keyboard);
     final bare = !keyboard.isControlPressed &&
         !keyboard.isAltPressed &&
         !keyboard.isShiftPressed &&
-        !keyboard.isMetaPressed;
+        !meta;
     if (event.logicalKey == LogicalKeyboardKey.escape && bare) {
       _stop();
       return KeyEventResult.handled;
@@ -589,11 +590,11 @@ class _ShortcutRecorderState extends State<_ShortcutRecorder> {
       return KeyEventResult.handled;
     }
     final parts = <String>[
-      if (Platform.isMacOS && keyboard.isMetaPressed) 'CMD',
+      if (Platform.isMacOS && meta) 'CMD',
       if (keyboard.isControlPressed) 'CTRL',
       if (keyboard.isAltPressed) 'ALT',
       if (keyboard.isShiftPressed) 'SHIFT',
-      if (!Platform.isMacOS && keyboard.isMetaPressed) 'SUPER',
+      if (!Platform.isMacOS && meta) 'SUPER',
     ];
     if (parts.isEmpty) {
       setState(() => _error = Platform.isMacOS
@@ -659,6 +660,15 @@ class _ShortcutRecorderState extends State<_ShortcutRecorder> {
     });
   }
 
+  /// Command on macOS, Super or Windows elsewhere. On Linux, GTK names the
+  /// Super key `superKey` rather than `metaLeft`, so `isMetaPressed` stays
+  /// false while it is held: the physical Meta keys answer for it.
+  static bool _metaPressed(HardwareKeyboard keyboard) =>
+      keyboard.isMetaPressed ||
+      keyboard.logicalKeysPressed.contains(LogicalKeyboardKey.superKey) ||
+      keyboard.physicalKeysPressed.contains(PhysicalKeyboardKey.metaLeft) ||
+      keyboard.physicalKeysPressed.contains(PhysicalKeyboardKey.metaRight);
+
   static final _modifiers = <LogicalKeyboardKey>{
     LogicalKeyboardKey.controlLeft,
     LogicalKeyboardKey.controlRight,
@@ -668,6 +678,7 @@ class _ShortcutRecorderState extends State<_ShortcutRecorder> {
     LogicalKeyboardKey.altRight,
     LogicalKeyboardKey.metaLeft,
     LogicalKeyboardKey.metaRight,
+    LogicalKeyboardKey.superKey,
   };
 
   static bool _isModifier(LogicalKeyboardKey key) => _modifiers.contains(key);

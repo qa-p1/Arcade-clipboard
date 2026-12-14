@@ -21,6 +21,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
   minimized, and the window goes back to minimized after the picker closes.
 - Opening the main window while the picker is up closes the picker first, instead of showing the picker in the main
   window.
+- **Linux: Super shortcuts.** The recorder dropped Super (Super+Alt+K was saved as Alt+K), because GTK names the key
+  differently from what Flutter checks; and on X11 a Super shortcut couldn't be registered ("That shortcut is already
+  in use"), because the key grab asked for Meta, which X keymaps share with Alt. Both now use Super.
+- The Arcade manifest lists the shortcut as Link writes it (`Ctrl+Alt+V`, not `CTRL+ALT+V`), so other apps show it
+  the same way as their own.
 
 ## [1.3.0] - 2026-12-11
 
