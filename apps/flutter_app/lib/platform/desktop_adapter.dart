@@ -163,9 +163,36 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
   }
 
   Future<void> showMainWindow() async {
+    if (Platform.isWindows) await _bringMainWindowOnScreen();
     await windowManager.show();
     await windowManager.focus();
   }
+
+  /// The main window's size when nothing better is known (the runner's).
+  static const Size _mainWindowSize = Size(1000, 680);
+
+  /// Windows parks a minimized window at -32000,-32000 with a caption-sized
+  /// rectangle; a window left there (or restored from there) is "shown" but
+  /// can't be seen. Restore it and put it back on screen.
+  Future<void> _bringMainWindowOnScreen() async {
+    try {
+      if (await windowManager.isMinimized()) await windowManager.restore();
+      final position = await windowManager.getPosition();
+      final size = await windowManager.getSize();
+      if (!_usablePlacement(position, size)) {
+        await windowManager.setSize(_mainWindowSize);
+        await windowManager.setAlignment(Alignment.center);
+      }
+    } catch (_) {
+      // Showing the window matters more than its placement.
+    }
+  }
+
+  static bool _usablePlacement(Offset position, Size size) =>
+      position.dx > -10000 &&
+      position.dy > -10000 &&
+      size.width >= 320 &&
+      size.height >= 240;
 
   /// Linux: a second launch (`--show`, `--quit`, a plain start...) forwards
   /// here from the native runner's single instance. Also called when the
@@ -1010,10 +1037,18 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
     }
 
     try {
+      // A minimized window reports its parked placement (-32000,-32000 and a
+      // caption-sized rectangle on Windows); restoring that left the main
+      // window shown off screen, so it comes back minimized instead.
+      final minimized = await windowManager.isMinimized();
+      final size = await windowManager.getSize();
+      final position = await windowManager.getPosition();
+      final usable = !minimized && _usablePlacement(position, size);
       _windowSnapshot = _WindowSnapshot(
         visible: await windowManager.isVisible(),
-        size: await windowManager.getSize(),
-        position: await windowManager.getPosition(),
+        minimized: minimized,
+        size: usable ? size : _mainWindowSize,
+        position: usable ? position : null,
         alwaysOnTop: await windowManager.isAlwaysOnTop(),
         skipTaskbar: await windowManager.isSkipTaskbar(),
         resizable: await windowManager.isResizable(),
@@ -1061,6 +1096,7 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
       final wasVisible = await windowManager.isVisible();
       _windowSnapshot = _WindowSnapshot(
         visible: wasVisible,
+        minimized: false,
         size: await windowManager.getSize(),
         position: Offset.zero,
         alwaysOnTop: false,
@@ -1429,12 +1465,20 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
   Future<void> _restoreWindowSnapshot(_WindowSnapshot snapshot) async {
     try {
       await windowManager.setSize(snapshot.size);
-      await windowManager.setPosition(snapshot.position);
+      final position = snapshot.position;
+      if (position != null) {
+        await windowManager.setPosition(position);
+      } else {
+        await windowManager.setAlignment(Alignment.center);
+      }
       await windowManager.setResizable(snapshot.resizable);
       await windowManager.setAlwaysOnTop(snapshot.alwaysOnTop);
       await windowManager.setSkipTaskbar(snapshot.skipTaskbar);
       await windowManager.setTitleBarStyle(TitleBarStyle.normal);
-      if (snapshot.visible) await windowManager.show(inactive: true);
+      if (snapshot.visible) {
+        await windowManager.show(inactive: true);
+        if (snapshot.minimized) await windowManager.minimize();
+      }
     } catch (_) {
       // A compositor may deny geometry restoration after the overlay hid.
     }
@@ -1886,6 +1930,7 @@ class _LengthPrefixedTextDecoder {
 class _WindowSnapshot {
   const _WindowSnapshot({
     required this.visible,
+    required this.minimized,
     required this.size,
     required this.position,
     required this.alwaysOnTop,
@@ -1894,8 +1939,11 @@ class _WindowSnapshot {
   });
 
   final bool visible;
+  final bool minimized;
   final Size size;
-  final Offset position;
+
+  /// Null when the window had no usable placement (it was minimized).
+  final Offset? position;
   final bool alwaysOnTop;
   final bool skipTaskbar;
   final bool resizable;

@@ -108,7 +108,9 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
-    expect(find.text('Used by Arcade Box'), findsOneWidget);
+    expect(
+        find.text('Arcade Box already uses CTRL+ALT+SPACE.'), findsOneWidget);
+    expect(find.text('Take it from Arcade Box'), findsOneWidget);
     expect(fixture.controller.shortcut, isNot('CTRL+ALT+SPACE'));
     await fixture.controller.addText('A synthetic text clip');
     await fixture.controller.openOverlay();
