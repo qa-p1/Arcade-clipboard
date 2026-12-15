@@ -31,6 +31,7 @@ mod relay_transport;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod search;
 mod secret;
+mod sounds;
 mod store;
 mod transport;
 #[cfg(any(target_os = "windows", test))]

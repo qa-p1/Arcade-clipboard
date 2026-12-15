@@ -73,6 +73,8 @@ struct LiveConnection {
 /// resolve to the lower handshake hash on both sides; a connection arriving
 /// later always replaces the old one, which may be half-open after sleep.
 const DUPLICATE_DIAL_WINDOW: Duration = Duration::from_secs(10);
+/// A clip from another device younger than this is heard arriving; older ones come from catch-up.
+const FRESH_RECEIVE_MS: i64 = 60_000;
 
 struct State {
     identity: IdentityMaterial,
@@ -112,6 +114,8 @@ pub struct Core {
     dialing: StdMutex<std::collections::HashSet<String>>,
     next_dial: StdMutex<HashMap<String, std::time::Instant>>,
     dial_failures: StdMutex<HashMap<String, u32>>,
+    /// Clipboard's sounds (Link SPEC §8.8); silent on phones.
+    sounds: StdMutex<crate::sounds::Player>,
     #[cfg(test)]
     direct_disabled: AtomicU64,
 }
@@ -214,6 +218,7 @@ impl Core {
         }
         let (revision_tx, _) = watch::channel(1u64);
         let (shutdown_tx, _) = watch::channel(false);
+        let sounds = crate::sounds::Player::system(data_dir.clone());
         Ok(Self {
             data_dir,
             state: Mutex::new(State {
@@ -248,9 +253,25 @@ impl Core {
             dialing: StdMutex::new(std::collections::HashSet::new()),
             next_dial: StdMutex::new(HashMap::new()),
             dial_failures: StdMutex::new(HashMap::new()),
+            sounds: StdMutex::new(sounds),
             #[cfg(test)]
             direct_disabled: AtomicU64::new(0),
         })
+    }
+
+    /// Plays one of Clipboard's sounds; Link's player decides whether and how loud.
+    pub(crate) fn sound(&self, event_id: &str) {
+        let player = self
+            .sounds
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        player.play(event_id);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_sound_player(&self, player: crate::sounds::Player) {
+        *self.sounds.lock().unwrap_or_else(|e| e.into_inner()) = player;
     }
 
     /// The app profile path used for private, allowlisted settings backups.
@@ -430,6 +451,10 @@ impl Core {
             (wire, replaced)
         };
         self.touch();
+        // The clip the desktop already held when the app started is not a copy.
+        if !only_if_new {
+            self.sound("clipboard.copy");
+        }
         // Local history is already durable; peers that miss this broadcast get
         // it during reconnect catch-up. A slow peer must not stall capture.
         let core = self.clone();
@@ -437,7 +462,9 @@ impl Core {
             for id in replaced {
                 let _ = core.broadcast(WireMessage::DeleteItem { id }, None).await;
             }
-            let _ = core.broadcast_item(message).await;
+            if core.broadcast_item(message).await.unwrap_or(0) > 0 {
+                core.sound("clipboard.synced");
+            }
         }));
         Ok(id)
     }
@@ -483,6 +510,9 @@ impl Core {
 
     pub async fn delete(&self, id: &str) -> Result<bool, String> {
         let changed = self.state.lock().await.store.delete_item(id)?;
+        if changed {
+            self.sound("clipboard.delete");
+        }
         self.touch();
         self.broadcast(WireMessage::DeleteItem { id: id.to_string() }, None)
             .await?;
@@ -537,6 +567,9 @@ impl Core {
             (update, pinned_clip)
         };
         let (update, pinned_clip) = update;
+        if pinned {
+            self.sound("clipboard.pin");
+        }
         self.touch();
         self.broadcast(WireMessage::PinUpdate { state: update }, None)
             .await?;
@@ -979,6 +1012,7 @@ impl Core {
                         .await?;
                 }
                 if !ids.is_empty() {
+                    self.sound("clipboard.delete");
                     self.touch();
                 }
                 Ok(serde_json::json!({"deleted":ids.len()}))
@@ -990,6 +1024,24 @@ impl Core {
                     .and_then(|value| value.as_bool())
                     .ok_or_else(|| "Request is missing a true or false pinned value".to_string())?;
                 Ok(serde_json::json!({"changed":self.pin(string_arg("id")?, pinned).await?}))
+            }
+            // The app's own Sounds choices (Settings › General).
+            "sound_setting" => {
+                let setting = crate::sounds::SoundSetting::from_json(
+                    object.get("values").unwrap_or(&serde_json::Value::Null),
+                );
+                self.sounds
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .set(&setting);
+                Ok(serde_json::json!({"set":true}))
+            }
+            // A sound the app reports itself: a paste from history.
+            "sound" => {
+                let event = crate::sounds::app_event(string_arg("event")?)
+                    .ok_or_else(|| "Unknown sound".to_string())?;
+                self.sound(event);
+                Ok(serde_json::json!({"played":true}))
             }
             "settings" => {
                 if let Some(values) = object.get("values") {

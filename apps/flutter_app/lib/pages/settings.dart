@@ -120,6 +120,45 @@ class _SettingsPageState extends State<_SettingsPage> {
             value: controller.backgroundEnabled,
             onChanged: working ? null : controller.setBackgroundEnabled,
           ),
+          ArcadeRow(
+            title: 'Sounds',
+            trailing: _Choice<String>(
+              value: controller.soundEnabled,
+              options: _soundSwitch,
+              onChanged: working
+                  ? null
+                  : (value) =>
+                      controller.setSoundChoice('sound_enabled', value),
+            ),
+          ),
+          ArcadeRow(
+            title: 'Volume',
+            trailing: _Choice<String>(
+              value: controller.soundVolume,
+              options: const [
+                ('same', _sameAsSuite),
+                ('25', '25%'),
+                ('50', '50%'),
+                ('75', '75%'),
+                ('100', '100%'),
+              ],
+              onChanged: working
+                  ? null
+                  : (value) => controller.setSoundChoice('sound_volume', value),
+            ),
+          ),
+          ArcadeRow(
+            title: 'Frequent sounds',
+            subtitle: 'The tick each time you copy.',
+            trailing: _Choice<String>(
+              value: controller.soundFrequent,
+              options: _soundSwitch,
+              onChanged: working
+                  ? null
+                  : (value) =>
+                      controller.setSoundChoice('sound_frequent', value),
+            ),
+          ),
           if (Platform.isMacOS &&
               controller.desktopCapabilities?.paste == false)
             ArcadeRow(
@@ -423,6 +462,9 @@ class _SettingsPageState extends State<_SettingsPage> {
       };
 }
 
+const _sameAsSuite = 'Same as all Arcade apps';
+const _soundSwitch = [('same', _sameAsSuite), ('true', 'On'), ('false', 'Off')];
+
 /// A compact select for a settings row (more than four options).
 class _Choice<T> extends StatelessWidget {
   const _Choice(
@@ -435,7 +477,10 @@ class _Choice<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = arcadeColors(context);
-    return Container(
+    // As wide as its longest option, and no wider than the row: a narrow
+    // window cuts a long option ("Same as all Arcade apps") with an ellipsis.
+    return IntrinsicWidth(
+        child: Container(
       height: ArcadeTokens.controlSm,
       padding: const EdgeInsets.only(
           left: ArcadeTokens.space10, right: ArcadeTokens.space4),
@@ -449,6 +494,7 @@ class _Choice<T> extends StatelessWidget {
         child: DropdownButton<T>(
           value: value,
           isDense: true,
+          isExpanded: true,
           style: ArcadeTokens.textControl.copyWith(color: c.text),
           icon: ArcadeIcon('chevronDown', color: c.muted),
           borderRadius:
@@ -456,7 +502,10 @@ class _Choice<T> extends StatelessWidget {
           dropdownColor: c.panel,
           items: [
             for (final (option, label) in options)
-              DropdownMenuItem(value: option, child: Text(label))
+              DropdownMenuItem(
+                  value: option,
+                  child:
+                      Text(label, maxLines: 1, overflow: TextOverflow.ellipsis))
           ],
           onChanged: onChanged == null
               ? null
@@ -465,7 +514,7 @@ class _Choice<T> extends StatelessWidget {
                 },
         ),
       ),
-    );
+    ));
   }
 }
 

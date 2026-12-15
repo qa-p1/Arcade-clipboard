@@ -351,6 +351,95 @@ void main() {
         ['pinned', 'new', 'older']);
   });
 
+  test('sound choices are kept, cleaned and sent to the core', () async {
+    final fixture = await _Fixture.create(hasMesh: true);
+    addTearDown(fixture.dispose);
+    Map<String, Object?> lastSent() => fixture.core.calls
+        .lastWhere((call) => call.operation == 'sound_setting')
+        .arguments['values'] as Map<String, Object?>;
+
+    // A fresh start follows all Arcade apps.
+    expect(fixture.controller.soundEnabled, 'same');
+    expect(lastSent(), isEmpty);
+
+    await fixture.controller.setSoundChoice('sound_volume', '50');
+    await fixture.controller.setSoundChoice('sound_enabled', 'false');
+    expect(lastSent(), {'enabled': false, 'volume': 50});
+
+    await fixture.controller.setSoundChoice('sound_frequent', 'true');
+    expect(lastSent(), {'enabled': false, 'volume': 50, 'frequent': true});
+
+    // A value the settings don't offer goes back to following the suite.
+    await fixture.controller.setSoundChoice('sound_volume', '250');
+    expect(fixture.controller.soundVolume, 'same');
+    expect(lastSent(), {'enabled': false, 'frequent': true});
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('sound_enabled'), 'false');
+    expect(prefs.getString('sound_volume'), 'same');
+  });
+
+  test('a sound setting the core turns down never stops the start', () async {
+    final directory =
+        await Directory.systemTemp.createTemp('arcade-sound-start-test-');
+    final core = FakeCoreApi(hasMesh: true);
+    core.failures['sound_setting'] = Exception('No sound output');
+    final controller = AppController(
+      core: core,
+      desktop: _TestDesktopAdapter(),
+      dataDirectory: directory,
+    );
+    addTearDown(() async {
+      controller.dispose();
+      await directory.delete(recursive: true);
+    });
+    await controller.start();
+    expect(controller.ready, isTrue);
+    expect(controller.error, isNull);
+  });
+
+  test('a saved sound choice that is not offered reads as the suite', () {
+    expect(soundChoice('sound_enabled', 'true'), 'true');
+    expect(soundChoice('sound_enabled', 'loud'), 'same');
+    expect(soundChoice('sound_volume', '75'), '75');
+    expect(soundChoice('sound_volume', '60'), 'same');
+    expect(soundChoice('sound_frequent', null), 'same');
+  });
+
+  test('a paste from the picker plays the paste sound; a copy does not',
+      () async {
+    final directory =
+        await Directory.systemTemp.createTemp('arcade-sound-paste-test-');
+    final core = FakeCoreApi(hasMesh: true);
+    final desktop = _TestDesktopAdapter()..canPaste = true;
+    final controller = AppController(
+      core: core,
+      desktop: desktop,
+      dataDirectory: directory,
+    );
+    addTearDown(() async {
+      controller.dispose();
+      await directory.delete(recursive: true);
+    });
+    await controller.start();
+    core.historyItems.add({
+      ..._historyItem('a', 'Alpha'),
+      'created_at': DateTime.now().millisecondsSinceEpoch - 10000
+    });
+    await controller.refreshHistory();
+    Iterable<CoreCall> pasteSounds() => core.calls.where((call) =>
+        call.operation == 'sound' && call.arguments['event'] == 'paste');
+
+    await controller.copyLocally(controller.items.single);
+    expect(pasteSounds(), isEmpty);
+
+    await controller.openOverlay();
+    final alpha = controller.overlayItems.firstWhere((item) => item.id == 'a');
+    await controller.selectOverlayItem(alpha);
+    expect(desktop.pasted, ['Alpha']);
+    expect(pasteSounds(), hasLength(1));
+  });
+
   test('picker ranking stays on this device and can be cleared', () async {
     final fixture = await _Fixture.create(hasMesh: true);
     addTearDown(fixture.dispose);
@@ -531,6 +620,11 @@ class _Fixture {
 class _TestDesktopAdapter extends DesktopAdapter {
   var shown = 0;
   var listening = false;
+  var canPaste = false;
+  final pasted = <String>[];
+
+  @override
+  Future<void> pasteText(String text) async => pasted.add(text);
 
   @override
   Future<void> showMainWindow() async => shown++;
@@ -558,7 +652,7 @@ class _TestDesktopAdapter extends DesktopAdapter {
         clipboardCapture: false,
         globalShortcut: false,
         overlay: true,
-        paste: false,
+        paste: canPaste,
         copyFallback: true,
         detail: 'Test desktop adapter.',
       );

@@ -5,6 +5,17 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-15
+
+### Added
+
+- **Sounds on the computer.** Arcade Clipboard plays the suite's sounds: a soft tick when a new copy is saved, a
+  chime when it reaches your other devices, a sound when a clip arrives from another device, and sounds for pasting
+  from the picker, pinning, deleting and pairing (a success sound, or an error when pairing breaks). They follow the
+  computer's volume and mute, stay quiet under Do Not Disturb when the sound is about something you didn't do, and
+  never pile up when you copy quickly. Settings has Sounds, Volume and Frequent sounds rows that follow all Arcade
+  apps until you change them. Phones stay silent.
+
 ### Fixed
 
 - **Phones pair with a computer that has a VPN, Docker or a second network.** An invite lists every address the

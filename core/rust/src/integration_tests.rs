@@ -713,3 +713,108 @@ async fn joining_with_a_used_invite_explains_the_refusal_not_the_socket() {
     b.core.shutdown().await;
     a.core.shutdown().await;
 }
+
+/// Gives `device` a player that records its sounds.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn listen(device: &Device) -> (arcade_link::sound::testing::Recorder, crate::sounds::Player) {
+    let (rec, player) = crate::sounds::testing::recorder(arcade_link::sound::OsGates::default);
+    device.core.set_sound_player(player.clone());
+    (rec, player)
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+async fn heard(
+    rec: &arcade_link::sound::testing::Recorder,
+    player: &crate::sounds::Player,
+    clip: &str,
+) {
+    wait_until(&format!("the {clip} sound"), || async {
+        player.sync();
+        crate::sounds::testing::clips(rec).iter().any(|c| c == clip)
+    })
+    .await;
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn sounds_for_pairing_copy_sync_receive_paste_pin_and_delete() {
+    let a = Device::new("Desktop A").await;
+    let b = Device::new("Desktop B").await;
+    let (rec_a, player_a) = listen(&a);
+    let (rec_b, player_b) = listen(&b);
+    a.request(json!({"op":"create_mesh","device_name":"Desktop A"}))
+        .await;
+    pair(&a, &b).await;
+    heard(&rec_a, &player_a, "paired").await;
+    heard(&rec_b, &player_b, "paired").await;
+
+    // The clip the desktop held at start is not a copy.
+    a.request(json!({"op":"capture","text":"already there","only_if_new":true}))
+        .await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    player_a.sync();
+    assert!(!crate::sounds::testing::clips(&rec_a).contains(&"copy".to_string()));
+
+    a.request(json!({"op":"capture","text":"copied now"})).await;
+    heard(&rec_a, &player_a, "copy").await;
+    heard(&rec_a, &player_a, "synced").await;
+    heard(&rec_b, &player_b, "received").await;
+
+    let id = b.rows().await[0]["id"].as_str().unwrap().to_owned();
+    b.request(json!({"op":"sound","event":"paste"})).await;
+    heard(&rec_b, &player_b, "select").await;
+    tokio::time::sleep(Duration::from_millis(110)).await;
+    b.request(json!({"op":"pin","id":id,"pinned":true})).await;
+    heard(&rec_b, &player_b, "pin").await;
+    tokio::time::sleep(Duration::from_millis(110)).await;
+    b.request(json!({"op":"delete","id":id})).await;
+    heard(&rec_b, &player_b, "del").await;
+    assert!(b
+        .core
+        .request(json!({"op":"sound","event":"clipboard.paired"}))
+        .await
+        .is_err());
+
+    b.request(json!({"op":"sound_setting","values":{"enabled":false}}))
+        .await;
+    let before = crate::sounds::testing::clips(&rec_b).len();
+    b.request(json!({"op":"capture","text":"quiet now"})).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    player_b.sync();
+    assert_eq!(
+        crate::sounds::testing::clips(&rec_b).len(),
+        before,
+        "Sounds off is silent"
+    );
+    b.core.shutdown().await;
+    a.core.shutdown().await;
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pairing_that_breaks_is_heard_failing_and_a_decline_is_silent() {
+    let a = Device::new("Desktop A").await;
+    let b = Device::new("Desktop B").await;
+    let (rec_a, player_a) = listen(&a);
+    a.request(json!({"op":"create_mesh","device_name":"Desktop A"}))
+        .await;
+    let (_, session) = begin_pair(&a, &b).await;
+    a.request(json!({"op":"confirm_pairing","session_id":session,"accept":false}))
+        .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    player_a.sync();
+    assert!(
+        crate::sounds::testing::clips(&rec_a).is_empty(),
+        "a decline is not a failure"
+    );
+
+    let c = Device::new("Desktop C").await;
+    let (_, session) = begin_pair(&a, &c).await;
+    a.request(json!({"op":"confirm_pairing","session_id":session,"accept":true}))
+        .await;
+    // The new device goes away mid-pairing.
+    c.core.shutdown().await;
+    heard(&rec_a, &player_a, "error").await;
+    b.core.shutdown().await;
+    a.core.shutdown().await;
+}
