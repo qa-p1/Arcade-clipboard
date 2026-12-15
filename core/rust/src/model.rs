@@ -68,6 +68,11 @@ pub struct InviteV1 {
     pub session_id: String,
     pub expires_at: i64,
     pub host_address: String,
+    /// Every address the owner can be reached on (primary first). Phones try
+    /// them together, so a VPN or Docker address chosen as the primary
+    /// doesn't stop pairing. Older invites leave it out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub host_addresses: Vec<String>,
     pub host_port: u16,
     pub host_device_id: String,
     pub host_device_name: String,

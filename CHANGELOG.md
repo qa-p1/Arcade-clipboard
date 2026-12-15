@@ -5,6 +5,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Phones pair with a computer that has a VPN, Docker or a second network.** An invite lists every address the
+  computer has, and the phone tries them all at once, so the one that answers wins. Before, the invite carried one
+  address, and if that was the VPN's or Docker's, pairing failed. Older phones still read the new invites.
+- **A firewall no longer leaves pairing failing without a reason.** When ufw or firewalld is on (CachyOS turns ufw
+  on), **Invite a device** shows the one command that allows the pairing port, with **Copy command**. When the phone
+  can't reach the computer, it now says which address and port it tried and that the computer's firewall may be
+  blocking it.
+
 ## [1.3.0] - 2026-12-15
 
 ### Added

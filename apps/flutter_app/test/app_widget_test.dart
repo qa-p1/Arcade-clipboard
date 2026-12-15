@@ -261,6 +261,59 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets(
+      'the invite shows the firewall command that lets phones in, with Copy',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1180, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final fixture =
+        (await tester.runAsync(() => _Fixture.create(hasMesh: true)))!;
+    addTearDown(fixture.dispose);
+    fixture.core.replies['create_invite'] = (_) async => {
+          'invite': '{"version":1,"mesh_id":"mesh-1"}',
+          'expires_at': DateTime.now()
+              .add(const Duration(minutes: 2))
+              .millisecondsSinceEpoch,
+          'firewall': {
+            'tool': 'ufw',
+            'port': 47123,
+            'command': "sudo ufw allow 47123/tcp comment 'Arcade Clipboard'",
+          },
+        };
+    await tester.pumpWidget(ArcadeApp(controller: fixture.controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Devices').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Invite a device').first);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('ufw'), findsWidgets);
+    expect(find.text("sudo ufw allow 47123/tcp comment 'Arcade Clipboard'"),
+        findsOneWidget);
+    expect(find.text('Copy command'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('the invite shows no firewall note when none is on',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1180, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final fixture =
+        (await tester.runAsync(() => _Fixture.create(hasMesh: true)))!;
+    addTearDown(fixture.dispose);
+    await tester.pumpWidget(ArcadeApp(controller: fixture.controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Devices').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Invite a device').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Copy command'), findsNothing);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+  });
+
   test('a dismissed startup notice stays dismissed after a restart (CB-8)',
       () async {
     final directory = await Directory.systemTemp.createTemp('arcade-cb8-');

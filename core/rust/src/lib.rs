@@ -12,6 +12,8 @@ mod core;
 mod crypto;
 #[cfg(not(target_os = "ios"))]
 mod discovery;
+#[cfg(any(target_os = "linux", test))]
+mod firewall;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod link;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

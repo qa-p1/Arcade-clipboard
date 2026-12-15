@@ -93,6 +93,8 @@ class _InviteDialogState extends State<_InviteDialog> {
                 style: ArcadeTokens.textSmall
                     .copyWith(color: expired ? c.warnInk : c.muted),
               ),
+              if (invite.firewall != null && !expired)
+                _FirewallNote(hint: invite.firewall!),
               for (final pairing in controller.pairings
                   .where((value) => value.direction == 'inbound'))
                 Padding(
@@ -135,6 +137,64 @@ class _InviteDialogState extends State<_InviteDialog> {
                   onPressed: () => Navigator.pop(context)),
             ]),
       ],
+    );
+  }
+}
+
+/// The firewall on this computer (ufw on CachyOS, for one) drops the other
+/// device's connection, so pairing fails there. Shows the one command that
+/// opens the pairing port.
+class _FirewallNote extends StatelessWidget {
+  const _FirewallNote({required this.hint});
+
+  final FirewallHint hint;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = arcadeColors(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: ArcadeTokens.space12),
+      child: Container(
+        padding: const EdgeInsets.all(ArcadeTokens.space12),
+        decoration: BoxDecoration(
+          color: c.warnSoft,
+          borderRadius:
+              const BorderRadius.all(Radius.circular(ArcadeTokens.radiusLg)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'The firewall on this computer (${hint.tool}) can stop your other '
+              'device from reaching it. If pairing fails, run this once to '
+              'allow port ${hint.port}:',
+              style: ArcadeTokens.textSmall.copyWith(color: c.text),
+            ),
+            const SizedBox(height: ArcadeTokens.space8),
+            SelectableText(
+              hint.command,
+              style: ArcadeTokens.textMono.copyWith(
+                  color: c.text,
+                  fontFamily: ArcadeTokens.monoFallback.first,
+                  fontFamilyFallback: ArcadeTokens.monoFallback),
+            ),
+            const SizedBox(height: ArcadeTokens.space8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: ArcadeButton(
+                label: 'Copy command',
+                icon: 'copy',
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: hint.command));
+                  if (context.mounted) {
+                    showArcadeToast(context, 'Command copied');
+                  }
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
