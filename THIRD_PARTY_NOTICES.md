@@ -501,7 +501,7 @@ every Dart package into `data/flutter_assets/NOTICES.Z`. That file ships in the 
 
 ## Fonts, icons and files copied from Arcade Link
 
-- Arcade Link v1.4.0 (365e60f): installer and shortcut assets, design kit, Arcade icons, arcade_trim.h (vendored, see scripts/VENDORED) (MIT OR Apache-2.0) — https://github.com/qa-p1/Arcade-Link
+- Arcade Link v1.5.0 (865d0e4): installer and shortcut assets, design kit, Arcade icons, arcade_trim.h (vendored, see scripts/VENDORED) (MIT OR Apache-2.0) — https://github.com/qa-p1/Arcade-Link
 - Inter (typeface, assets/fonts/InterVariable.ttf) (OFL-1.1) — https://rsms.me/inter/
 - Material Icons (fonts/MaterialIcons-Regular.otf, added by `uses-material-design`) (Apache-2.0) — https://github.com/google/material-design-icons
 
@@ -2065,7 +2065,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTI
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 19. Used by anyhow 1.0.104, Arcade Link v1.4.0 (365e60f): installer and shortcut assets, design kit, Arcade icons, arcade_trim.h (vendored, see scripts/VENDORED), arcade-link 1.5.0, async-trait 0.1.92, constant_time_eq 0.4.2, itoa 1.0.18, libc 0.2.189, proc-macro2 1.0.107, quote 1.0.47, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, serde_repr 0.1.21, syn 2.0.119, syn 3.0.6, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.26
+### 19. Used by anyhow 1.0.104, Arcade Link v1.5.0 (865d0e4): installer and shortcut assets, design kit, Arcade icons, arcade_trim.h (vendored, see scripts/VENDORED), arcade-link 1.5.0, async-trait 0.1.92, constant_time_eq 0.4.2, itoa 1.0.18, libc 0.2.189, proc-macro2 1.0.107, quote 1.0.47, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, serde_repr 0.1.21, syn 2.0.119, syn 3.0.6, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.26
 
 ```text
                               Apache License
@@ -2246,7 +2246,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 ```
 
-### 20. Used by Arcade Link v1.4.0 (365e60f): installer and shortcut assets, design kit, Arcade icons, arcade_trim.h (vendored, see scripts/VENDORED), arcade-link 1.5.0
+### 20. Used by Arcade Link v1.5.0 (865d0e4): installer and shortcut assets, design kit, Arcade icons, arcade_trim.h (vendored, see scripts/VENDORED), arcade-link 1.5.0
 
 ```text
 MIT License

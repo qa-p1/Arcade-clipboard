@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-15
+
 ### Added
 
 - **Sounds on the computer.** Arcade Clipboard plays the suite's sounds: a soft tick when a new copy is saved, a
