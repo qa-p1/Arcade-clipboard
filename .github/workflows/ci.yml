@@ -184,7 +184,7 @@ jobs:
   # above; Tier 2: start, --status, tray and quit on sway, KWin, Mutter and X11.
   desktop:
     needs: linux
-    uses: qa-p1/Arcade-Link/.github/workflows/desktop-e2e.yml@v1.1.1
+    uses: qa-p1/Arcade-Link/.github/workflows/desktop-e2e.yml@v1.3.4
     with:
       name: clipboard
       test: tests/desktop/clipboard_desktop.py
@@ -193,7 +193,7 @@ jobs:
       link-ref: v1.1.1
   desktop-tier2:
     needs: linux
-    uses: qa-p1/Arcade-Link/.github/workflows/desktop-tier2.yml@v1.1.1
+    uses: qa-p1/Arcade-Link/.github/workflows/desktop-tier2.yml@v1.3.4
     with:
       artifact: Arcade-Clipboard-linux-x64
       link-ref: v1.1.1
@@ -216,7 +216,7 @@ jobs:
       # Keeps Gradle's downloads (the Kotlin and Android Gradle plugins, dependencies): without it every run fetched
       # them from Maven Central, and "429 Too Many Requests" failed the v1.1.0-rc.2 Release run. Saved only on main
       # (Link spec §4), read everywhere.
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
