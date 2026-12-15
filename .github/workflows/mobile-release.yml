@@ -1,0 +1,73 @@
+# Publishes main's tested phone builds as a GitHub prerelease: the release-signed Android APK from "Core and desktop
+# builds" and the unsigned iPhone IPA from "Build iPhone IPA", both from the same commit, with no rebuild. It is a
+# prerelease and never "latest", so desktop updates are untouched. Run "Build iPhone IPA" on main first.
+name: Mobile release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, e.g. mobile-v1.3.0-1
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: clipboard-mobile-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Find this commit's green phone builds
+        id: runs
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "::error::run Mobile release on main"; exit 1; }
+          [[ "$TAG" =~ ^mobile-v[0-9]+\.[0-9]+\.[0-9]+-[1-9][0-9]*$ ]] \
+            || { echo "::error::the tag must look like mobile-v1.3.0-1"; exit 1; }
+          run_for() {
+            gh run list -R "$GITHUB_REPOSITORY" --workflow "$1" --commit "$GITHUB_SHA" --status success \
+              --limit 1 --json databaseId --jq '.[0].databaseId // empty'
+          }
+          ci=$(run_for ci.yml)
+          ios=$(run_for build-ios-ipa.yml)
+          [[ -n "$ci" ]] || { echo "::error::no green Core and desktop builds run for $GITHUB_SHA"; exit 1; }
+          [[ -n "$ios" ]] || { echo "::error::no green Build iPhone IPA run for $GITHUB_SHA; run it on main first"; exit 1; }
+          echo "ci=$ci" >> "$GITHUB_OUTPUT"
+          echo "ios=$ios" >> "$GITHUB_OUTPUT"
+
+      - name: Download the APK and IPA
+        env:
+          CI_RUN: ${{ steps.runs.outputs.ci }}
+          IOS_RUN: ${{ steps.runs.outputs.ios }}
+        run: |
+          gh run download "$CI_RUN" -R "$GITHUB_REPOSITORY" -n Arcade-Clipboard-android-apk -D apk
+          gh run download "$IOS_RUN" -R "$GITHUB_REPOSITORY" -n Arcade-Clipboard-iPhone-unsigned -D ios
+          version="${TAG#mobile-v}"
+          mkdir dist
+          cp apk/app-release.apk "dist/Arcade-Clipboard-${version}-android.apk"
+          cp ios/Arcade-Clipboard-iOS-unsigned.ipa "dist/Arcade-Clipboard-${version}-iPhone-unsigned.ipa"
+          cp ios/iPhone-installation.md dist/iPhone-installation.md
+          (cd dist && sha256sum ./*.apk ./*.ipa > SHA256SUMS.txt)
+          ls -l dist
+
+      - name: Publish the prerelease
+        run: |
+          cat > notes.md <<NOTES
+          Phone builds of Arcade Clipboard from \`${GITHUB_SHA::7}\` on main.
+
+          - **Android:** \`Arcade-Clipboard-${TAG#mobile-v}-android.apk\`, release-signed. Install it directly.
+          - **iPhone:** \`Arcade-Clipboard-${TAG#mobile-v}-iPhone-unsigned.ipa\` is unsigned: sign and install it with
+            AltStore, SideStore or Sideloadly. \`iPhone-installation.md\` has the steps.
+
+          Desktop builds are in the regular releases.
+          NOTES
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Arcade Clipboard phone apps ${TAG#mobile-v}" --notes-file notes.md dist/*
