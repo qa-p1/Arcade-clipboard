@@ -62,6 +62,24 @@ abstract final class ArcadeTokens {
   static const Duration tooltipDelay = Duration(milliseconds: 500);
   static const Duration toast = Duration(milliseconds: 5000);
   static const Duration copied = Duration(milliseconds: 1500);
+  // Motion spec v2 (STANDARD.md §4.1). Use [motion] so reduced motion gives Duration.zero.
+  static const Duration overlayIn = Duration(milliseconds: 160);
+  static const Duration overlayOut = Duration(milliseconds: 100);
+  static const Duration popoverIn = Duration(milliseconds: 140);
+  static const Duration press = Duration(milliseconds: 120);
+  static const Duration hoverIn = Duration(milliseconds: 80);
+  static const Duration spring = Duration(milliseconds: 200);
+  static const Curve easeOut = Cubic(0.23, 1, 0.32, 1);
+  static const double overlayFromScale = 0.97;
+  static const double popoverFromScale = 0.96;
+  static const double pressScale = 0.97;
+  /// SpringDescription(mass: springMass, stiffness: springStiffness, damping: springDamping).
+  static const double springMass = 1;
+  static const double springStiffness = 600;
+  static const double springDamping = 44;
+  /// [duration], or zero when the platform asks for reduced motion.
+  static Duration motion(BuildContext context, Duration duration) =>
+      (MediaQuery.maybeOf(context)?.disableAnimations ?? false) ? Duration.zero : duration;
   static const String fontFamily = 'Inter';
   static const List<String> monoFallback = <String>['JetBrains Mono', 'Cascadia Mono', 'Menlo', 'Consolas', 'monospace'];
   /// Colour emoji after Inter, so emoji never render as tiny monochrome glyphs (Clipboard CB-10).
@@ -76,6 +94,8 @@ abstract final class ArcadeTokens {
   static const TextStyle textCaption = TextStyle(fontFamily: fontFamily, fontFamilyFallback: fontFamilyFallback, fontSize: 11.5, height: 1.391, fontWeight: FontWeight.w500);
   static const TextStyle textMono = TextStyle(fontFamily: fontFamily, fontFamilyFallback: fontFamilyFallback, fontSize: 12, height: 1.5, fontWeight: FontWeight.w400);
   static const TextStyle textLauncher = TextStyle(fontFamily: fontFamily, fontFamilyFallback: fontFamilyFallback, fontSize: 18, height: 1.333, fontWeight: FontWeight.w400);
+  static const TextStyle textOverlay = TextStyle(fontFamily: fontFamily, fontFamilyFallback: fontFamilyFallback, fontSize: 15, height: 1.333, fontWeight: FontWeight.w400);
+  static const TextStyle textOverlaySub = TextStyle(fontFamily: fontFamily, fontFamilyFallback: fontFamilyFallback, fontSize: 14, height: 1.286, fontWeight: FontWeight.w400);
 }
 
 /// Theme colours: shared neutrals and status, plus the app's accent.
@@ -108,15 +128,15 @@ class ArcadeColors extends ThemeExtension<ArcadeColors> {
   final Color dangerInk;
   final Color accentInk;
 
-  /// The light palette with [appId]'s accent.
-  factory ArcadeColors.light(String appId) {
+  /// The light palette with [appId]'s accent; [moreContrast] is the More contrast setting (Link 1.4).
+  factory ArcadeColors.light(String appId, {bool moreContrast = false}) {
     final a = arcadeAccents[appId] ?? arcadeAccents['arcade.tools']!;
-    return ArcadeColors(bg: const Color(0xfff6f7f9), panel: const Color(0xffffffff), sunken: const Color(0xfff1f3f5), hover: const Color(0xffeceef1), line: const Color(0xffe3e6ea), lineStrong: const Color(0xffd3d7dd), text: const Color(0xff16191f), muted: const Color(0xff5f6672), faint: const Color(0xff8b929c), scrim: const Color(0x660a0d12), knob: const Color(0xffffffff), onFill: const Color(0xffffffff), ok: const Color(0xff168a4c), okSoft: const Color(0xffe5f4ec), warn: const Color(0xffa8700a), warnSoft: const Color(0xfffbf1dc), danger: const Color(0xffc43d3d), dangerSoft: const Color(0xfffbe9e9), accent: a.light, accentText: a.textLight, accentSoft: a.softLight, okInk: const Color(0xff167c47), warnInk: const Color(0xff92630d), dangerInk: const Color(0xffc13c3c), accentInk: a.inkLight);
+    return ArcadeColors(bg: const Color(0xfff6f7f9), panel: const Color(0xffffffff), sunken: const Color(0xfff1f3f5), hover: const Color(0xffeceef1), line: moreContrast ? const Color(0xffc3c5c9) : const Color(0xffe3e6ea), lineStrong: moreContrast ? const Color(0xff85898e) : const Color(0xffd3d7dd), text: moreContrast ? const Color(0xff06080d) : const Color(0xff16191f), muted: moreContrast ? const Color(0xff49505b) : const Color(0xff5f6672), faint: moreContrast ? const Color(0xff656c75) : const Color(0xff8b929c), scrim: const Color(0x660a0d12), knob: const Color(0xffffffff), onFill: const Color(0xffffffff), ok: const Color(0xff168a4c), okSoft: const Color(0xffe5f4ec), warn: const Color(0xffa8700a), warnSoft: const Color(0xfffbf1dc), danger: const Color(0xffc43d3d), dangerSoft: const Color(0xfffbe9e9), accent: a.light, accentText: a.textLight, accentSoft: a.softLight, okInk: const Color(0xff167c47), warnInk: const Color(0xff92630d), dangerInk: const Color(0xffc13c3c), accentInk: a.inkLight);
   }
-  /// The dark palette with [appId]'s accent.
-  factory ArcadeColors.dark(String appId) {
+  /// The dark palette with [appId]'s accent; [moreContrast] is the More contrast setting (Link 1.4).
+  factory ArcadeColors.dark(String appId, {bool moreContrast = false}) {
     final a = arcadeAccents[appId] ?? arcadeAccents['arcade.tools']!;
-    return ArcadeColors(bg: const Color(0xff111317), panel: const Color(0xff16181d), sunken: const Color(0xff1b1e24), hover: const Color(0xff22262d), line: const Color(0xff262a31), lineStrong: const Color(0xff323741), text: const Color(0xffe6e8ec), muted: const Color(0xff9097a2), faint: const Color(0xff656b76), scrim: const Color(0x990a0d12), knob: const Color(0xffffffff), onFill: const Color(0xff0b0d10), ok: const Color(0xff5fd08f), okSoft: const Color(0xff1b2d23), warn: const Color(0xffe8b04b), warnSoft: const Color(0xff2d2617), danger: const Color(0xfff07a7a), dangerSoft: const Color(0xff2f1c1e), accent: a.dark, accentText: a.textDark, accentSoft: a.softDark, okInk: const Color(0xff5fd08f), warnInk: const Color(0xffe8b04b), dangerInk: const Color(0xfff07a7a), accentInk: a.inkDark);
+    return ArcadeColors(bg: const Color(0xff111317), panel: const Color(0xff16181d), sunken: const Color(0xff1b1e24), hover: const Color(0xff22262d), line: moreContrast ? const Color(0xff3a3e46) : const Color(0xff262a31), lineStrong: moreContrast ? const Color(0xff656b76) : const Color(0xff323741), text: moreContrast ? const Color(0xfff3f5f9) : const Color(0xffe6e8ec), muted: moreContrast ? const Color(0xffa2aab5) : const Color(0xff9097a2), faint: moreContrast ? const Color(0xff828894) : const Color(0xff656b76), scrim: const Color(0x990a0d12), knob: const Color(0xffffffff), onFill: const Color(0xff0b0d10), ok: const Color(0xff5fd08f), okSoft: const Color(0xff1b2d23), warn: const Color(0xffe8b04b), warnSoft: const Color(0xff2d2617), danger: const Color(0xfff07a7a), dangerSoft: const Color(0xff2f1c1e), accent: a.dark, accentText: a.textDark, accentSoft: a.softDark, okInk: const Color(0xff5fd08f), warnInk: const Color(0xffe8b04b), dangerInk: const Color(0xfff07a7a), accentInk: a.inkDark);
   }
 
   @override
@@ -153,6 +173,7 @@ const Map<String, ArcadeAccent> arcadeAccents = <String, ArcadeAccent>{
   'arcade.clipboard': ArcadeAccent(light: Color(0xffd91676), dark: Color(0xfff176b3), textLight: Color(0xffffffff), textDark: Color(0xff0b0d10), softLight: Color(0xfffae3ef), softDark: Color(0xff352330), inkLight: Color(0xffc9166f), inkDark: Color(0xfff176b3)),
   'arcade.shelf': ArcadeAccent(light: Color(0xffbf13d8), dark: Color(0xffe273f3), textLight: Color(0xffffffff), textDark: Color(0xff0b0d10), softLight: Color(0xfff7e3fa), softDark: Color(0xff32223a), inkLight: Color(0xffb113c9), inkDark: Color(0xffe273f3)),
   'arcade.find': ArcadeAccent(light: Color(0xff517e0e), dark: Color(0xff84cc16), textLight: Color(0xffffffff), textDark: Color(0xff0b0d10), softLight: Color(0xffeaf0e2), softDark: Color(0xff233117), inkLight: Color(0xff4d780f), inkDark: Color(0xff84cc16)),
+  'arcade.control': ArcadeAccent(light: Color(0xffc2410c), dark: Color(0xfffb923c), textLight: Color(0xffffffff), textDark: Color(0xff0b0d10), softLight: Color(0xfff8e8e2), softDark: Color(0xff36271d), inkLight: Color(0xffbd400d), inkDark: Color(0xfffb923c)),
 };
 
 /// A Material 3 theme mapped onto the Arcade tokens for [appId] (e.g. 'arcade.clipboard').

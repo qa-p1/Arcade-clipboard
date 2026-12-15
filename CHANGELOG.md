@@ -5,31 +5,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-15
+
 ### Added
+
 - **The shortcut recorder hears every chord** (Link 1.4). On Windows it records keys other apps or the system
   would take, such as Ctrl+Alt+F while Arcade Find owns it. If another Arcade app or the system already uses a
   chord, Settings says so and offers **Choose another** or **Take it from <App>**; the other app lets go first. It
   records arrows, Page Up/Down, punctuation and the Windows/Super key. Backspace or Delete clears the shortcut
   ("No shortcut"), and Esc cancels. Another app can also clear it through Link; a cleared shortcut stays cleared
   after a restart.
-
-### Fixed
-- **The picker showed "No clips"** when Arcade apps offered many actions: their buttons wrapped onto several rows
-  and pushed the list out of the window. They now stay on one row that scrolls sideways.
-- **Windows: the main window could open off screen** after it had been minimized, or open at the picker's size.
-  Show and the tray bring it back where it was; the picker opens at its own size and centred when the window was
-  minimized, and the window goes back to minimized after the picker closes.
-- Opening the main window while the picker is up closes the picker first, instead of showing the picker in the main
-  window.
-- **Linux: Super shortcuts.** The recorder dropped Super (Super+Alt+K was saved as Alt+K), because GTK names the key
-  differently from what Flutter checks; and on X11 a Super shortcut couldn't be registered ("That shortcut is already
-  in use"), because the key grab asked for Meta, which X keymaps share with Alt. Both now use Super.
-- The Arcade manifest lists the shortcut as Link writes it (`Ctrl+Alt+V`, not `CTRL+ALT+V`), so other apps show it
-  the same way as their own.
-
-## [1.3.0] - 2026-12-11
-
-### Added
 - **The clip you want is near the top of the picker.** Pinned clips come first, then clips by when you copied or
   last pasted them, and a clip you paste again and again stays above the ones copied shortly after it. A pasted clip
   moves to the top, as a re-copied one already did. What you paste is counted on this computer only (in
@@ -52,6 +37,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
   applies.
 
 ### Changed
+
 - **New macOS installs use ⌥⌘V** for the picker (Arcade's macOS shortcut family). Existing installs keep theirs.
 - On Hyprland the picker plays one entrance: its own fade is skipped when Hyprland already animates windows.
 - Picker text is never smaller than 14 px, whatever the system text scale.
@@ -62,6 +48,19 @@ and versions follow [Semantic Versioning](https://semver.org/).
   the other Arcade apps. Phones keep their own feel.
 
 ### Fixed
+
+- **The picker showed "No clips"** when Arcade apps offered many actions: their buttons wrapped onto several rows
+  and pushed the list out of the window. They now stay on one row that scrolls sideways.
+- **Windows: the main window could open off screen** after it had been minimized, or open at the picker's size.
+  Show and the tray bring it back where it was; the picker opens at its own size and centred when the window was
+  minimized, and the window goes back to minimized after the picker closes.
+- Opening the main window while the picker is up closes the picker first, instead of showing the picker in the main
+  window.
+- **Linux: Super shortcuts.** The recorder dropped Super (Super+Alt+K was saved as Alt+K), because GTK names the key
+  differently from what Flutter checks; and on X11 a Super shortcut couldn't be registered ("That shortcut is already
+  in use"), because the key grab asked for Meta, which X keymaps share with Alt. Both now use Super.
+- The Arcade manifest lists the shortcut as Link writes it (`Ctrl+Alt+V`, not `CTRL+ALT+V`), so other apps show it
+  the same way as their own.
 - A new install no longer switched to the pre-0.3 shortcut on its second start (Ctrl+Shift+Space on Linux, ⇧⌘V on
   macOS) when it had never saved one.
 
