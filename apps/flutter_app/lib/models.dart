@@ -237,15 +237,40 @@ class PairingRequest {
 }
 
 class PairingInvite {
-  const PairingInvite({required this.invite, required this.expiresAt});
+  const PairingInvite(
+      {required this.invite, required this.expiresAt, this.firewall});
 
   final String invite;
   final DateTime? expiresAt;
 
+  /// Set when a firewall is on on this computer: it most likely keeps the
+  /// other device from reaching it to pair.
+  final FirewallHint? firewall;
+
   factory PairingInvite.fromJson(Map<String, dynamic> json) => PairingInvite(
         invite: json['invite'] as String? ?? '',
         expiresAt: _date(json['expires_at']),
+        firewall: FirewallHint.fromJson(json['firewall']),
       );
+}
+
+class FirewallHint {
+  const FirewallHint(
+      {required this.tool, required this.port, required this.command});
+
+  final String tool;
+  final int port;
+  final String command;
+
+  static FirewallHint? fromJson(Object? value) {
+    if (value is! Map) return null;
+    final tool = value['tool'];
+    final port = value['port'];
+    final command = value['command'];
+    if (tool is! String || port is! int || command is! String) return null;
+    if (tool.isEmpty || command.isEmpty) return null;
+    return FirewallHint(tool: tool, port: port, command: command);
+  }
 }
 
 String? _nullableString(Object? value) {

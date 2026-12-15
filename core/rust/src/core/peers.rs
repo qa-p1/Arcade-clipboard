@@ -633,6 +633,40 @@ pub(super) fn discover_host_address() -> IpAddr {
     IpAddr::V4(Ipv4Addr::LOCALHOST)
 }
 
+/// The addresses a phone may reach this device on, `primary` first: the
+/// other IPv4 interfaces follow, private LAN ranges before the rest (such as a
+/// VPN), skipping loopback and link-local ones. At most `MAX_HOST_ADDRESSES`.
+pub(super) fn discover_host_addresses(primary: IpAddr) -> Vec<IpAddr> {
+    let mut others: Vec<Ipv4Addr> = if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|interface| match interface.ip() {
+            IpAddr::V4(address) => Some(address),
+            IpAddr::V6(_) => None,
+        })
+        .filter(|address| {
+            !address.is_loopback()
+                && !address.is_link_local()
+                && !address.is_unspecified()
+                && !address.is_multicast()
+                && !address.is_broadcast()
+        })
+        .collect();
+    others.sort_by_key(|address| !address.is_private());
+    let mut addresses = vec![primary];
+    for address in others.into_iter().map(IpAddr::V4) {
+        if addresses.len() >= MAX_HOST_ADDRESSES {
+            break;
+        }
+        if !addresses.contains(&address) {
+            addresses.push(address);
+        }
+    }
+    addresses
+}
+
+pub(super) const MAX_HOST_ADDRESSES: usize = 8;
+
 pub(super) trait AsyncPeer:
     tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin
 {

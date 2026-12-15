@@ -621,3 +621,95 @@ async fn private_mode_holds_back_the_backlog_until_it_ends() {
     b.core.shutdown().await;
     a.core.shutdown().await;
 }
+
+// A desktop with a VPN, Docker or a second network adapter can pick an
+// address the phone can't reach. The phone must try every address the owner
+// listed and pair over the one that answers.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn joining_tries_every_owner_address_when_the_first_is_unreachable() {
+    let owner = Device::new("Owner").await;
+    let member = Device::new("Member").await;
+    owner
+        .request(json!({"op":"create_mesh","device_name":"Owner"}))
+        .await;
+    let invitation = owner.request(json!({"op":"create_invite"})).await;
+    let mut invite: Value = serde_json::from_str(invitation["invite"].as_str().unwrap()).unwrap();
+    let listed = invite["host_addresses"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        listed.iter().any(|value| value == &invite["host_address"]),
+        "the invite lists the primary address among its candidates"
+    );
+    let reachable = invite["host_address"].clone();
+    // TEST-NET-1 (RFC 5737): never routed, so the dial fails or times out.
+    invite["host_address"] = json!("192.0.2.1");
+    invite["host_addresses"] = json!(["192.0.2.1", reachable]);
+    let joined = member
+        .core
+        .request(json!({"op":"join","invite":invite.to_string(),"device_name":"Member"}))
+        .await;
+    assert!(joined.is_ok(), "join failed: {joined:?}");
+    wait_until("the owner sees the request", || async {
+        !owner
+            .core
+            .status()
+            .await
+            .unwrap()
+            .pending_pairings
+            .is_empty()
+    })
+    .await;
+}
+
+// When no address answers (most often a firewall on the computer), the phone
+// says which address and port it tried and that the firewall may block it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn unreachable_owner_error_names_the_port_and_the_firewall() {
+    let owner = Device::new("Owner").await;
+    let member = Device::new("Member").await;
+    owner
+        .request(json!({"op":"create_mesh","device_name":"Owner"}))
+        .await;
+    let invitation = owner.request(json!({"op":"create_invite"})).await;
+    let mut invite: Value = serde_json::from_str(invitation["invite"].as_str().unwrap()).unwrap();
+    invite["host_address"] = json!("192.0.2.1");
+    invite["host_addresses"] = json!(["192.0.2.1"]);
+    let port = invite["host_port"].as_u64().unwrap();
+    let error = member
+        .core
+        .request(json!({"op":"join","invite":invite.to_string(),"device_name":"Member"}))
+        .await
+        .unwrap_err();
+    assert!(error.contains("192.0.2.1"), "{error}");
+    assert!(error.contains(&port.to_string()), "{error}");
+    assert!(error.to_lowercase().contains("firewall"), "{error}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn joining_with_a_used_invite_explains_the_refusal_not_the_socket() {
+    let a = Device::new("Desktop A").await;
+    let b = Device::new("Desktop B").await;
+    a.request(json!({"op":"create_mesh","device_name":"Desktop A"}))
+        .await;
+    let invite = pair(&a, &b).await;
+    let c = Device::new("Phone").await;
+    let error = c
+        .core
+        .request(json!({"op":"join","invite":invite,"device_name":"Phone"}))
+        .await
+        .unwrap_err();
+    assert!(
+        !error.contains("frame") && !error.contains("os error"),
+        "raw socket error reached the user: {error}"
+    );
+    assert!(
+        error.contains("Desktop A") && error.contains("new invite"),
+        "{error}"
+    );
+    assert!(c.core.status().await.unwrap().mesh_id.is_none());
+    c.core.shutdown().await;
+    b.core.shutdown().await;
+    a.core.shutdown().await;
+}

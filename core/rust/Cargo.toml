@@ -16,6 +16,7 @@ chacha20poly1305 = "0.11.0"
 ed25519-dalek = { version = "2.2.0", features = ["rand_core", "serde"] }
 flutter_rust_bridge = "=2.13.0"
 futures-util = "=0.3.34"
+if-addrs = "=0.15.0"
 fs2.workspace = true
 mdns-sd = "=0.21.7"
 keyring = { version = "3.6.3", default-features = false }

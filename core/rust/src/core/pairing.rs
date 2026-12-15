@@ -133,7 +133,12 @@ impl Core {
             .lock()
             .map_err(|_| "Mesh listener state is unavailable")?
             .ok_or_else(|| "Mesh listener is not ready".to_string())?;
-        let address = discover_host_address().to_string();
+        let primary = discover_host_address();
+        let address = primary.to_string();
+        let host_addresses = discover_host_addresses(primary)
+            .into_iter()
+            .map(|address| address.to_string())
+            .collect();
         let expires_at = store::now_ms().saturating_add((INVITE_TTL_SECONDS * 1000) as i64);
         let mut psk = [0u8; 32];
         OsRng.fill_bytes(&mut psk);
@@ -143,6 +148,7 @@ impl Core {
             session_id: Uuid::new_v4().to_string(),
             expires_at,
             host_address: address,
+            host_addresses,
             host_port: endpoint.port(),
             host_device_id: host_id,
             host_device_name: name,
@@ -214,13 +220,7 @@ impl Core {
         if invite.expires_at <= store::now_ms() {
             return Err("Pairing invitation has expired".into());
         }
-        let address = SocketAddr::new(
-            invite
-                .host_address
-                .parse::<IpAddr>()
-                .map_err(|_| "Pairing invitation has an invalid host address".to_string())?,
-            invite.host_port,
-        );
+        let addresses = invite_addresses(&invite)?;
         let (private_key, device_id, old_mesh) = {
             let mut state = self.state.lock().await;
             if let Some(mesh) = state.mesh_id.as_ref() {
@@ -237,20 +237,19 @@ impl Core {
         if old_mesh.is_some() {
             return Err("This device already belongs to a mesh".into());
         }
-        let (mut stream, route): (PeerStream, &'static str) = match tokio::time::timeout(
-            Duration::from_secs(3),
-            TcpStream::connect(address),
-        )
-        .await
+        let (mut stream, route): (PeerStream, &'static str) = match connect_first(&addresses).await
         {
-            Ok(Ok(stream)) => {
+            Some(stream) => {
                 stream
                     .set_nodelay(true)
                     .map_err(|_| "Could not configure secure connection".to_string())?;
                 (Box::new(stream), "lan")
             }
-            _ => {
-                let base = invite.relay_url.as_deref().ok_or_else(|| "Could not reach the mesh owner. Connect both devices to the same network, or configure a relay on the owner.".to_string())?;
+            None => {
+                let base = invite
+                    .relay_url
+                    .as_deref()
+                    .ok_or_else(|| unreachable_owner_message(&invite, &addresses))?;
                 (
                     Box::new(
                         tokio::time::timeout(
@@ -276,7 +275,13 @@ impl Core {
             version: PROTOCOL_VERSION,
             session_id: Some(invite.session_id.clone()),
         };
-        transport::send_json(&mut stream, &bootstrap).await?;
+        // The owner hangs up, without a reason, on an invite it no longer
+        // honours (expired, replaced or already used). Say that, not the
+        // socket error.
+        let refused = |error: String| refused_pairing_message(&invite, error);
+        transport::send_json(&mut stream, &bootstrap)
+            .await
+            .map_err(refused)?;
         let prologue = pairing_prologue(&invite.mesh_id, &invite.session_id);
         let handshake = crypto::build_handshake(&private_key, Some(&psk), &prologue, true)?;
         let (mut secure, remote_static, hash) = tokio::time::timeout(
@@ -284,7 +289,8 @@ impl Core {
             transport::noise_handshake(&mut stream, handshake),
         )
         .await
-        .map_err(|_| "Secure pairing handshake timed out".to_string())??;
+        .map_err(|_| "Secure pairing handshake timed out".to_string())?
+        .map_err(refused)?;
         if remote_static != crypto::decode(&invite.host_static_public)? {
             return Err("The mesh owner identity did not match the pairing invitation".into());
         }
@@ -299,7 +305,8 @@ impl Core {
                 "",
             ),
         )
-        .await?;
+        .await
+        .map_err(refused)?;
         let info = PendingPairingInfo {
             session_id: invite.session_id.clone(),
             peer_name: invite.host_device_name.clone(),
@@ -850,12 +857,16 @@ pub(super) fn validate_invite(invite: &InviteV1) -> Result<(), String> {
     decode_key_32(&invite.host_static_public, "Mesh owner identity")?;
     decode_key_32(&invite.owner_signing_public, "Mesh signing identity")?;
     decode_key_32(&invite.pairing_token, "Pairing authorization")?;
-    let address = invite
-        .host_address
-        .parse::<IpAddr>()
-        .map_err(|_| "Pairing invitation has an invalid address".to_string())?;
-    if address.is_unspecified() || address.is_multicast() || invite.host_port == 0 {
+    if invite.host_port == 0 || invite.host_addresses.len() > MAX_HOST_ADDRESSES {
         return Err("Pairing invitation has an invalid address".into());
+    }
+    for value in std::iter::once(&invite.host_address).chain(&invite.host_addresses) {
+        let address = value
+            .parse::<IpAddr>()
+            .map_err(|_| "Pairing invitation has an invalid address".to_string())?;
+        if address.is_unspecified() || address.is_multicast() {
+            return Err("Pairing invitation has an invalid address".into());
+        }
     }
     if invite.expires_at
         > store::now_ms().saturating_add((INVITE_TTL_SECONDS * 1000 + 30_000) as i64)
@@ -863,6 +874,78 @@ pub(super) fn validate_invite(invite: &InviteV1) -> Result<(), String> {
         return Err("Pairing invitation expiry is too far in the future".into());
     }
     Ok(())
+}
+
+/// The owner's addresses from a checked invitation, primary first, without
+/// repeats.
+fn invite_addresses(invite: &InviteV1) -> Result<Vec<SocketAddr>, String> {
+    let mut addresses = Vec::new();
+    for value in std::iter::once(&invite.host_address).chain(&invite.host_addresses) {
+        let address = SocketAddr::new(
+            value
+                .parse::<IpAddr>()
+                .map_err(|_| "Pairing invitation has an invalid host address".to_string())?,
+            invite.host_port,
+        );
+        if !addresses.contains(&address) {
+            addresses.push(address);
+        }
+    }
+    Ok(addresses)
+}
+
+/// Dials every address at once and keeps the first connection that opens
+/// within the pairing dial timeout.
+async fn connect_first(addresses: &[SocketAddr]) -> Option<TcpStream> {
+    let mut dials = tokio::task::JoinSet::new();
+    for address in addresses.iter().copied() {
+        dials.spawn(tokio::time::timeout(
+            PAIRING_DIAL_TIMEOUT,
+            TcpStream::connect(address),
+        ));
+    }
+    while let Some(result) = dials.join_next().await {
+        if let Ok(Ok(Ok(stream))) = result {
+            dials.abort_all();
+            return Some(stream);
+        }
+    }
+    None
+}
+
+const PAIRING_DIAL_TIMEOUT: Duration = Duration::from_secs(4);
+
+fn unreachable_owner_message(invite: &InviteV1, addresses: &[SocketAddr]) -> String {
+    let tried = addresses
+        .iter()
+        .map(|address| address.ip().to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "Couldn't reach {name} at {tried} (port {port}). Check that both devices are on the same \
+         Wi-Fi, and that the firewall on {name} allows incoming TCP port {port}; its invite shows \
+         how. Or set up a relay on {name}.",
+        name = invite.host_device_name,
+        port = invite.host_port,
+    )
+}
+
+/// A transport failure after the owner accepted the TCP connection means the
+/// owner closed it: it no longer honours this invite.
+fn refused_pairing_message(invite: &InviteV1, error: String) -> String {
+    let transport = [
+        "Device connection closed",
+        "Could not write a device frame",
+        "Could not flush a device frame",
+    ];
+    if !transport.iter().any(|prefix| error.starts_with(prefix)) {
+        return error;
+    }
+    format!(
+        "{name} ended the pairing connection. The invite may have expired or already been used. \
+         Show a new invite on {name} and scan it again.",
+        name = invite.host_device_name,
+    )
 }
 
 pub(super) fn pairing_prologue(mesh_id: &str, session_id: &str) -> Vec<u8> {

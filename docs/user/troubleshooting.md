@@ -16,6 +16,14 @@ Confirm both devices are in the same mesh and online. On the same local network 
 
 Pairing codes expire after two minutes. Create a fresh invite if a scan or code entry is rejected. Compare the six-digit verification numbers before approving the pairing.
 
+## A phone can't pair with this computer
+
+If the phone says it couldn't reach your computer, the computer's firewall is the usual cause. CachyOS, for
+one, turns ufw on with incoming connections blocked. When a firewall is on, **Invite a device** shows the
+command that allows the pairing port, for example `sudo ufw allow 47123/tcp comment 'Arcade Clipboard'`.
+Run it once, then scan a new invite. The port stays the same after a restart. Both devices also need to be on
+the same Wi-Fi (guest networks often keep devices apart), or the computer needs a relay.
+
 ## The picker opens but does not paste
 
 On Linux Hyprland and X11, Clipboard attempts to restore the previous app and send the paste shortcut. If that fails, the clip remains copied and you can press **Ctrl+V** yourself.

@@ -840,7 +840,19 @@ impl Core {
             }
             "create_invite" => {
                 let (invite, expires_at) = self.create_invite().await?;
-                Ok(serde_json::json!({"invite":invite,"expires_at":expires_at}))
+                let mut response = serde_json::json!({"invite":invite,"expires_at":expires_at});
+                // A firewall that is on most likely blocks the phone: say how to let it in.
+                #[cfg(target_os = "linux")]
+                if let (Some(firewall), Some(port)) = (
+                    crate::firewall::active(),
+                    self.listener_addr
+                        .lock()
+                        .ok()
+                        .and_then(|address| address.map(|address| address.port())),
+                ) {
+                    response["firewall"] = crate::firewall::hint(firewall, port);
+                }
+                Ok(response)
             }
             "join" => {
                 let info = self
