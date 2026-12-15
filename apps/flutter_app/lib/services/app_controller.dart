@@ -112,6 +112,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   bool _observerAdded = false;
   bool _watchRunning = false;
   bool _drainingSharedInbox = false;
+  bool _drainSharedInboxAgain = false;
   Future<void>? _startFuture;
   int _statusGeneration = 0;
   int _historyGeneration = 0;
@@ -1767,7 +1768,13 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _drainSharedInbox() async {
-    if (!_isMobilePlatform || _drainingSharedInbox) return;
+    if (!_isMobilePlatform) return;
+    if (_drainingSharedInbox) {
+      // A share can land while a drain is reading the inbox (the share sheet
+      // opens the app right after saving). Read it again when this one ends.
+      _drainSharedInboxAgain = true;
+      return;
+    }
     if (_status?.paused == true || !hasMesh) return;
     _drainingSharedInbox = true;
     try {
@@ -1800,6 +1807,10 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       _setError(exception, source: 'mobile-share');
     } finally {
       _drainingSharedInbox = false;
+    }
+    if (_drainSharedInboxAgain && !_disposed) {
+      _drainSharedInboxAgain = false;
+      await _drainSharedInbox();
     }
   }
 
@@ -1929,9 +1940,19 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
           desktop: Platform.environment['XDG_CURRENT_DESKTOP']);
     }
     if (Platform.isIOS &&
-        normalized.contains('could not reach the mesh owner')) {
-      return "Couldn't reach your other device. Make sure both are on the same Wi-Fi, "
-          'and that Local Network access is on for Arcade Clipboard in Settings › Privacy & Security › Local Network. Then try again.';
+        (normalized.contains('could not reach the mesh owner') ||
+            normalized.startsWith("couldn't reach "))) {
+      return '$message Also check that Local Network access is on for Arcade '
+          'Clipboard in Settings › Privacy & Security › Local Network.';
+    }
+    // A socket that closed mid-pairing (older cores report it raw): the other
+    // device hung up, which it does for an expired or already used invite.
+    if (normalized.startsWith('device connection closed') ||
+        normalized.startsWith('could not write a device frame') ||
+        normalized.startsWith('could not flush a device frame')) {
+      return 'Your other device ended the connection. If you were pairing, '
+          'the invite may have expired or already been used: show a new invite '
+          'and scan it again.';
     }
     if (normalized.contains('shortcut') && normalized.contains('conflict')) {
       return 'That shortcut is already in use. Choose another key combination.';

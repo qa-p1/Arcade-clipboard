@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import Security
 
 /// App Group handoff only. Rust remains authoritative for mesh history and sync.
 /// Files are protected with iOS Data Protection and are visible only to signed app targets.
@@ -66,10 +67,10 @@ final class MobileSharedStore {
     private let decoder = JSONDecoder()
     private let readOnly: Bool
 
-    init(groupIdentifier: String = "group.dev.arcade.clipboard", readOnly: Bool = false) throws {
-        guard let container = fileManager.containerURL(
-            forSecurityApplicationGroupIdentifier: groupIdentifier
-        ) else {
+    static let baseGroupIdentifier = "group.dev.arcade.clipboard"
+
+    init(groupIdentifier: String? = nil, readOnly: Bool = false) throws {
+        guard let container = Self.groupContainer(preferred: groupIdentifier) else {
             throw StoreError.unavailable("Shared mobile storage is unavailable. Check the App Group entitlement.")
         }
         root = container.appendingPathComponent("mobile-shared-v1", isDirectory: true)
@@ -348,6 +349,63 @@ final class MobileSharedStore {
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/.-+_")
         return mime.utf8.count <= 128 && mime.contains("/") &&
             mime.unicodeScalars.allSatisfy { allowed.contains($0) }
+    }
+
+    /// Sideloading tools re-sign with a personal team and rename App Groups:
+    /// AltStore and SideStore append ".<team ID>" (and list the new names
+    /// under ALTAppGroups). The app and both extensions resolve the same way,
+    /// so they still meet in one container.
+    static func groupContainer(preferred: String? = nil) -> URL? {
+        var candidates: [String] = []
+        if let preferred { candidates.append(preferred) }
+        for key in ["ALTAppGroups", "AppGroups"] {
+            if let groups = Bundle.main.object(forInfoDictionaryKey: key) as? [String] {
+                candidates += groups.filter { $0.hasPrefix(baseGroupIdentifier) }
+            }
+        }
+        candidates.append(baseGroupIdentifier)
+        if let team = teamIdentifier() {
+            candidates.append("\(baseGroupIdentifier).\(team)")
+        }
+        for identifier in candidates {
+            if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier) {
+                return url
+            }
+        }
+        return nil
+    }
+
+    /// The signing team, read from this process's default keychain access
+    /// group ("TEAMID.bundle"). Works in the app and in extensions.
+    private static func teamIdentifier() -> String? {
+        let account = "dev.arcade.clipboard.team-probe"
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccount as String: account,
+            kSecAttrService as String: account,
+            kSecReturnAttributes as String: true,
+        ]
+        var result: CFTypeRef?
+        var status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound {
+            let add: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrAccount as String: account,
+                kSecAttrService as String: account,
+                kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+                kSecReturnAttributes as String: true,
+            ]
+            status = SecItemAdd(add as CFDictionary, &result)
+        }
+        guard status == errSecSuccess,
+              let attributes = result as? [String: Any],
+              let group = attributes[kSecAttrAccessGroup as String] as? String,
+              let team = group.split(separator: ".").first,
+              team.count == 10,
+              team.allSatisfy({ $0.isASCII && ($0.isUppercase || $0.isNumber) }) else {
+            return nil
+        }
+        return String(team)
     }
 
     private static func contentKind(text: String, representations: [Representation]) -> String {

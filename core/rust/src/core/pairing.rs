@@ -275,7 +275,13 @@ impl Core {
             version: PROTOCOL_VERSION,
             session_id: Some(invite.session_id.clone()),
         };
-        transport::send_json(&mut stream, &bootstrap).await?;
+        // The owner hangs up, without a reason, on an invite it no longer
+        // honours (expired, replaced or already used). Say that, not the
+        // socket error.
+        let refused = |error: String| refused_pairing_message(&invite, error);
+        transport::send_json(&mut stream, &bootstrap)
+            .await
+            .map_err(refused)?;
         let prologue = pairing_prologue(&invite.mesh_id, &invite.session_id);
         let handshake = crypto::build_handshake(&private_key, Some(&psk), &prologue, true)?;
         let (mut secure, remote_static, hash) = tokio::time::timeout(
@@ -283,7 +289,8 @@ impl Core {
             transport::noise_handshake(&mut stream, handshake),
         )
         .await
-        .map_err(|_| "Secure pairing handshake timed out".to_string())??;
+        .map_err(|_| "Secure pairing handshake timed out".to_string())?
+        .map_err(refused)?;
         if remote_static != crypto::decode(&invite.host_static_public)? {
             return Err("The mesh owner identity did not match the pairing invitation".into());
         }
@@ -298,7 +305,8 @@ impl Core {
                 "",
             ),
         )
-        .await?;
+        .await
+        .map_err(refused)?;
         let info = PendingPairingInfo {
             session_id: invite.session_id.clone(),
             peer_name: invite.host_device_name.clone(),
@@ -919,6 +927,24 @@ fn unreachable_owner_message(invite: &InviteV1, addresses: &[SocketAddr]) -> Str
          how. Or set up a relay on {name}.",
         name = invite.host_device_name,
         port = invite.host_port,
+    )
+}
+
+/// A transport failure after the owner accepted the TCP connection means the
+/// owner closed it: it no longer honours this invite.
+fn refused_pairing_message(invite: &InviteV1, error: String) -> String {
+    let transport = [
+        "Device connection closed",
+        "Could not write a device frame",
+        "Could not flush a device frame",
+    ];
+    if !transport.iter().any(|prefix| error.starts_with(prefix)) {
+        return error;
+    }
+    format!(
+        "{name} ended the pairing connection. The invite may have expired or already been used. \
+         Show a new invite on {name} and scan it again.",
+        name = invite.host_device_name,
     )
 }
 

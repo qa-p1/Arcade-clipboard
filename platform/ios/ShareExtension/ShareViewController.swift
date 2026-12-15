@@ -297,11 +297,36 @@ final class ShareViewController: UIViewController {
         completed = true
         spinner.stopAnimating()
         titleLabel.text = "Saved on this device"
-        detailLabel.text = "Open Arcade Clipboard to finish syncing this share."
+        // The share is only queued here; the app adds it to history and
+        // syncs it. Open the app, as the Android share target does, so the
+        // clip arrives without a second step.
+        let opened = openContainingApp()
+        detailLabel.text = opened
+            ? "Opening Arcade Clipboard to add it to your history…"
+            : "Open Arcade Clipboard to add it to your history and sync it."
         closeButton.isHidden = false
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + (opened ? 0.4 : 1.1)) { [weak self] in
             self?.finishIfQueued()
         }
+    }
+
+    /// Extensions can't call UIApplication.shared; the responder chain still
+    /// reaches the host UIApplication, which opens the app's own URL scheme.
+    private func openContainingApp() -> Bool {
+        guard let url = URL(string: "arcade-clipboard://shared") else { return false }
+        let selector = NSSelectorFromString("openURL:options:completionHandler:")
+        var responder: UIResponder? = self
+        while let current = responder {
+            if current is UIApplication, current.responds(to: selector),
+               let implementation = current.method(for: selector) {
+                typealias Open = @convention(c) (AnyObject, Selector, NSURL, NSDictionary, AnyObject?) -> Void
+                let open = unsafeBitCast(implementation, to: Open.self)
+                open(current, selector, url as NSURL, NSDictionary(), nil)
+                return true
+            }
+            responder = current.next
+        }
+        return false
     }
 
     private func showError(_ message: String) {

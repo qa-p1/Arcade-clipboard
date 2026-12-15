@@ -14,6 +14,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
   on), **Invite a device** shows the one command that allows the pairing port, with **Copy command**. When the phone
   can't reach the computer, it now says which address and port it tried and that the computer's firewall may be
   blocking it.
+- **Joining with an expired or already used invite says so.** The phone showed a raw socket error ("connection
+  closed while reading a frame"). It now says the computer ended the pairing and to scan a new invite.
+- **Text shared from the iPhone share sheet lands in history right away.** The share was saved but waited until you
+  opened Arcade Clipboard yourself; the share sheet now opens the app, which adds it and syncs it, as on Android.
+  Shares also work when a sideloading tool (AltStore, SideStore) renames the app's App Group.
 
 ## [1.3.0] - 2026-12-15
 

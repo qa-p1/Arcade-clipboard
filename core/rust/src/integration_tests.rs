@@ -686,3 +686,30 @@ async fn unreachable_owner_error_names_the_port_and_the_firewall() {
     assert!(error.contains(&port.to_string()), "{error}");
     assert!(error.to_lowercase().contains("firewall"), "{error}");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn joining_with_a_used_invite_explains_the_refusal_not_the_socket() {
+    let a = Device::new("Desktop A").await;
+    let b = Device::new("Desktop B").await;
+    a.request(json!({"op":"create_mesh","device_name":"Desktop A"}))
+        .await;
+    let invite = pair(&a, &b).await;
+    let c = Device::new("Phone").await;
+    let error = c
+        .core
+        .request(json!({"op":"join","invite":invite,"device_name":"Phone"}))
+        .await
+        .unwrap_err();
+    assert!(
+        !error.contains("frame") && !error.contains("os error"),
+        "raw socket error reached the user: {error}"
+    );
+    assert!(
+        error.contains("Desktop A") && error.contains("new invite"),
+        "{error}"
+    );
+    assert!(c.core.status().await.unwrap().mesh_id.is_none());
+    c.core.shutdown().await;
+    b.core.shutdown().await;
+    a.core.shutdown().await;
+}

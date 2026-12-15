@@ -208,6 +208,21 @@ void main() {
     expect(fixture.controller.error, isNull);
   });
 
+  test('a dropped device connection is explained, not shown as a socket error',
+      () async {
+    final fixture = await _Fixture.create();
+    addTearDown(fixture.dispose);
+    fixture.core.failures['join'] =
+        Exception('Device connection closed while reading a frame: early eof');
+
+    await fixture.controller
+        .joinMesh(invite: 'test-invite', deviceName: 'Phone');
+
+    final error = fixture.controller.error!;
+    expect(error, isNot(contains('frame')));
+    expect(error, contains('new invite'));
+  });
+
   test('settings update privacy, retention, and appearance state', () async {
     final fixture = await _Fixture.create(hasMesh: true);
     addTearDown(fixture.dispose);
