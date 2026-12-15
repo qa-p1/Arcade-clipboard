@@ -73,8 +73,75 @@ class LinkService {
   /// `app.shortcuts.set`: apply [accelerator] and return the Link result
   /// (`applied`, `via`, `hint`); throw to report an error.
   Future<Map<String, Object?>> Function(String accelerator)? onShortcutSet;
+
+  /// Settings' shortcut recorder: Windows' low-level hook (Link 1.4) reports
+  /// `held`, `chord`, `invalid`, `cancel` or `clear` while it records.
+  void Function(String kind, String value)? onShortcutRecord;
   Future<void> Function()? onSettings;
   Future<void> Function()? onRestart;
+
+  /// Arcade Find ran a clip row (`search.run`): `action` is `paste` or
+  /// `copy`. The core already read the clip again and checked it may be used.
+  Future<void> Function(String id, String action)? onSearchRun;
+
+  /// PERF-3: one picker show's shortcut-to-first-frame time, for
+  /// `app.status` (`status.firstFrameMs`). Best effort.
+  Future<void> recordFirstFrame(int milliseconds) async {
+    if (!supported) return;
+    try {
+      await _core.invoke('link_first_frame', {'ms': milliseconds});
+    } catch (exception) {
+      Diagnostics.log('link', 'first frame not recorded: $exception');
+    }
+  }
+
+  /// The suite's `shortcut.used` event for Clipboard's own global shortcut.
+  /// Nothing is sent while the Link is off or nobody listens.
+  Future<void> shortcutUsed(String id) async {
+    if (!supported || !_enabled) return;
+    try {
+      await _core.invoke('link_shortcut_used', {'id': id});
+    } catch (exception) {
+      Diagnostics.log('link', 'shortcut.used not sent: $exception');
+    }
+  }
+
+  /// The Link 1.4 conflict for [accelerator]: another Arcade app, the OS's
+  /// own shortcut, or a chord another program holds; null when it's free.
+  /// [own] is Clipboard's saved shortcut, never a conflict with itself.
+  /// Throws when the chord can't be a shortcut.
+  Future<Map<String, dynamic>?> shortcutConflict(
+      String accelerator, String own) async {
+    if (!supported) return null;
+    final result = await _core.invoke(
+        'link_shortcut_check', {'accelerator': accelerator, 'own': own});
+    final conflict = result['conflict'];
+    return conflict is Map ? Map<String, dynamic>.from(conflict) : null;
+  }
+
+  /// "Take it from `App`": asks that app to clear its binding. Returns null
+  /// when it did, else the app's name for the message.
+  Future<String?> releaseShortcut(String app, String id) async {
+    final result =
+        await _core.invoke('link_shortcut_release', {'app': app, 'id': id});
+    return result['released'] == true
+        ? null
+        : (result['name'] as String? ?? app);
+  }
+
+  /// Starts or stops the recording hook; true when the hook records (Windows),
+  /// so Settings doesn't read keys itself.
+  Future<bool> recordShortcut(bool recording) async {
+    if (!supported) return false;
+    try {
+      final result =
+          await _core.invoke('link_shortcut_record', {'recording': recording});
+      return result['hooked'] == true;
+    } catch (exception) {
+      Diagnostics.log('link', 'shortcut hook unavailable: $exception');
+      return false;
+    }
+  }
 
   final Completer<void> _firstTrayAnswer = Completer<void>();
 
@@ -176,6 +243,18 @@ class LinkService {
           await onSettings?.call();
         case 'restartRequested':
           await onRestart?.call();
+        case 'search_run':
+          final id = event['id'];
+          final action = event['action'];
+          final run = onSearchRun;
+          if (run != null &&
+              id is String &&
+              (action == 'paste' || action == 'copy')) {
+            unawaited(run(id, action as String));
+          }
+        case 'shortcut_record':
+          onShortcutRecord?.call(
+              event['event'] as String? ?? '', event['value'] as String? ?? '');
         case 'shortcut_set':
           unawaited(_answerShortcut(
               event['request'] as int, event['accelerator'] as String? ?? ''));

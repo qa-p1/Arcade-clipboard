@@ -17,18 +17,34 @@ class _SettingsPageState extends State<_SettingsPage> {
   final FocusNode _relayFocus = FocusNode();
   String? _relayError;
   Future<AboutInfo>? _about;
+  final GlobalKey _aboutKey = GlobalKey();
 
   @override
   void initState() {
     super.initState();
+    widget.controller.aboutRequested.addListener(_showAbout);
+    _showAbout();
     _relayFocus.addListener(() {
       if (!_relayFocus.hasFocus) _applyRelay();
     });
     _about = widget.controller.loadAbout();
   }
 
+  /// Scrolls to About when the tray asked for it, once the page is laid out.
+  void _showAbout() {
+    if (!widget.controller.aboutRequested.value) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final about = _aboutKey.currentContext;
+      if (!mounted || about == null) return;
+      widget.controller.aboutRequested.value = false;
+      Scrollable.ensureVisible(about,
+          duration: const Duration(milliseconds: 180), curve: Curves.easeOut);
+    });
+  }
+
   @override
   void dispose() {
+    widget.controller.aboutRequested.removeListener(_showAbout);
     _relay.dispose();
     _relayFocus.dispose();
     super.dispose();
@@ -158,6 +174,12 @@ class _SettingsPageState extends State<_SettingsPage> {
                       [Platform.isMacOS ? '⌘' : 'Ctrl', '↵'],
                       'Paste as plain text'
                     ),
+                    (['Tab'], 'Next filter'),
+                    (
+                      [Platform.isMacOS ? '⌘' : 'Ctrl', '1–5'],
+                      'Choose a filter'
+                    ),
+                    (['Space'], 'Preview in Arcade Look'),
                     (['Esc'], 'Close'),
                   ])
                     Row(mainAxisSize: MainAxisSize.min, children: [
@@ -234,6 +256,18 @@ class _SettingsPageState extends State<_SettingsPage> {
               variant: ArcadeButtonVariant.danger,
               onPressed: working ? null : _clearHistory),
         ),
+        if (desktop)
+          ArcadeRow(
+            title: 'Picker ranking',
+            subtitle:
+                'Clips you paste often rise in the quick picker. What you paste is counted on this computer only and is never synced.',
+            trailing: ArcadeButton(
+                label: 'Clear',
+                small: true,
+                onPressed: controller.ranking.isEmpty
+                    ? null
+                    : controller.clearPickerRanking),
+          ),
       ]),
       _sectionGap,
 
@@ -286,6 +320,7 @@ class _SettingsPageState extends State<_SettingsPage> {
 
       // 6. About
       FutureBuilder<AboutInfo>(
+        key: _aboutKey,
         future: _about,
         builder: (context, snapshot) {
           final about = snapshot.data;
@@ -450,11 +485,17 @@ class _ShortcutRecorder extends StatefulWidget {
 class _ShortcutRecorderState extends State<_ShortcutRecorder> {
   final FocusNode _focus = FocusNode();
   bool _recording = false;
+  // Windows' low-level hook records (Link 1.4): it hears Win combinations and
+  // chords other programs hold, which Flutter's key events never see.
+  bool _hooked = false;
+  String? _held;
   String? _draft;
-  String? _conflict;
+  String? _error;
+  Map<String, dynamic>? _conflict;
 
   @override
   void dispose() {
+    if (_recording) _stopHook();
     _focus.dispose();
     super.dispose();
   }
@@ -462,10 +503,54 @@ class _ShortcutRecorderState extends State<_ShortcutRecorder> {
   void _start() {
     setState(() {
       _recording = true;
+      _hooked = false;
+      _held = null;
       _draft = null;
+      _error = null;
       _conflict = null;
     });
+    widget.controller.clearActionError();
     _focus.requestFocus();
+    final link = widget.controller.link;
+    link.onShortcutRecord = _onRecord;
+    link.recordShortcut(true).then((hooked) {
+      if (mounted && _recording) setState(() => _hooked = hooked);
+    });
+  }
+
+  void _stopHook() {
+    final link = widget.controller.link;
+    if (link.onShortcutRecord == _onRecord) link.onShortcutRecord = null;
+    unawaited(link.recordShortcut(false));
+  }
+
+  void _stop() {
+    _stopHook();
+    if (mounted) {
+      setState(() {
+        _recording = false;
+        _hooked = false;
+        _held = null;
+      });
+    }
+  }
+
+  void _onRecord(String kind, String value) {
+    if (!mounted || !_recording) return;
+    switch (kind) {
+      case 'held':
+        setState(() => _held = value);
+      case 'invalid':
+        setState(() => _error = value);
+      case 'chord':
+        _stop();
+        unawaited(_propose(value));
+      case 'cancel':
+        _stop();
+      case 'clear':
+        _stop();
+        _save('');
+    }
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
@@ -478,40 +563,111 @@ class _ShortcutRecorderState extends State<_ShortcutRecorder> {
       }
       return KeyEventResult.ignored;
     }
+    // The hook reports the keys; Flutter's copy of them is swallowed.
+    if (_hooked) return KeyEventResult.handled;
     if (event is! KeyDownEvent) return KeyEventResult.handled;
-    if (event.logicalKey == LogicalKeyboardKey.escape) {
-      setState(() => _recording = false);
+    final keyboard = HardwareKeyboard.instance;
+    final meta = _metaPressed(keyboard);
+    final bare = !keyboard.isControlPressed &&
+        !keyboard.isAltPressed &&
+        !keyboard.isShiftPressed &&
+        !meta;
+    if (event.logicalKey == LogicalKeyboardKey.escape && bare) {
+      _stop();
+      return KeyEventResult.handled;
+    }
+    if ((event.logicalKey == LogicalKeyboardKey.backspace ||
+            event.logicalKey == LogicalKeyboardKey.delete) &&
+        bare) {
+      _stop();
+      _save('');
       return KeyEventResult.handled;
     }
     if (_isModifier(event.logicalKey)) return KeyEventResult.handled;
     final key = _keyName(event.logicalKey);
-    if (key.isEmpty) return KeyEventResult.handled;
-    final keyboard = HardwareKeyboard.instance;
+    if (key.isEmpty) {
+      setState(() => _error = "That key can't be a shortcut.");
+      return KeyEventResult.handled;
+    }
     final parts = <String>[
-      if (Platform.isMacOS && keyboard.isMetaPressed) 'CMD',
+      if (Platform.isMacOS && meta) 'CMD',
       if (keyboard.isControlPressed) 'CTRL',
       if (keyboard.isAltPressed) 'ALT',
       if (keyboard.isShiftPressed) 'SHIFT',
+      if (!Platform.isMacOS && meta) 'SUPER',
     ];
-    final function = RegExp(r'^F\d{1,2}$').hasMatch(key);
-    if (parts.isEmpty && !function) return KeyEventResult.handled;
-    final shortcut = [...parts, key].join('+');
-    final owner = widget.controller.link.shortcutOwner(shortcut);
-    setState(() {
-      _recording = false;
-      _draft = shortcut;
-      _conflict = owner == null ? null : 'Used by $owner';
-    });
-    if (owner == null) _save(shortcut);
+    if (parts.isEmpty) {
+      setState(() => _error = Platform.isMacOS
+          ? 'Include Control, Option or Command.'
+          : 'Include Ctrl, Alt or ${Platform.isWindows ? 'Win' : 'Super'}.');
+      return KeyEventResult.handled;
+    }
+    _stop();
+    unawaited(_propose([...parts, key].join('+')));
     return KeyEventResult.handled;
   }
 
-  void _save(String shortcut) {
+  /// Checks a recorded chord with Link 1.4 (other Arcade apps, the OS's own
+  /// shortcuts, chords other programs hold) and saves it when it's free.
+  Future<void> _propose(String shortcut) async {
+    setState(() {
+      _draft = shortcut;
+      _error = null;
+      _conflict = null;
+    });
+    Map<String, dynamic>? conflict;
+    try {
+      conflict = await widget.controller.link
+          .shortcutConflict(shortcut, widget.controller.shortcut);
+    } catch (exception) {
+      if (!mounted) return;
+      setState(() {
+        _draft = null;
+        _error = '$exception'.replaceFirst(RegExp(r'^\w*Exception: '), '');
+      });
+      return;
+    }
+    if (!mounted) return;
+    if (conflict == null) {
+      _save(shortcut);
+    } else {
+      setState(() => _conflict = conflict);
+    }
+  }
+
+  void _overwrite() {
+    final conflict = _conflict;
+    final draft = _draft;
+    if (conflict == null || draft == null) return;
     setState(() => _conflict = null);
+    final appId = conflict['appId'] as String?;
+    final shortcutId = conflict['shortcutId'] as String?;
+    final done = appId != null && shortcutId != null
+        ? widget.controller.takeShortcut(draft, appId, shortcutId)
+        : widget.controller.configureShortcut(draft);
+    done.then((_) {
+      if (mounted) setState(() => _draft = null);
+    });
+  }
+
+  void _save(String shortcut) {
+    setState(() {
+      _conflict = null;
+      _error = null;
+    });
     widget.controller.configureShortcut(shortcut).then((_) {
       if (mounted) setState(() => _draft = null);
     });
   }
+
+  /// Command on macOS, Super or Windows elsewhere. On Linux, GTK names the
+  /// Super key `superKey` rather than `metaLeft`, so `isMetaPressed` stays
+  /// false while it is held: the physical Meta keys answer for it.
+  static bool _metaPressed(HardwareKeyboard keyboard) =>
+      keyboard.isMetaPressed ||
+      keyboard.logicalKeysPressed.contains(LogicalKeyboardKey.superKey) ||
+      keyboard.physicalKeysPressed.contains(PhysicalKeyboardKey.metaLeft) ||
+      keyboard.physicalKeysPressed.contains(PhysicalKeyboardKey.metaRight);
 
   static final _modifiers = <LogicalKeyboardKey>{
     LogicalKeyboardKey.controlLeft,
@@ -522,17 +678,45 @@ class _ShortcutRecorderState extends State<_ShortcutRecorder> {
     LogicalKeyboardKey.altRight,
     LogicalKeyboardKey.metaLeft,
     LogicalKeyboardKey.metaRight,
+    LogicalKeyboardKey.superKey,
   };
 
   static bool _isModifier(LogicalKeyboardKey key) => _modifiers.contains(key);
+
+  static final _namedKeys = <LogicalKeyboardKey, String>{
+    LogicalKeyboardKey.delete: 'DELETE',
+    LogicalKeyboardKey.insert: 'INSERT',
+    LogicalKeyboardKey.home: 'HOME',
+    LogicalKeyboardKey.end: 'END',
+    LogicalKeyboardKey.pageUp: 'PAGEUP',
+    LogicalKeyboardKey.pageDown: 'PAGEDOWN',
+    LogicalKeyboardKey.arrowUp: 'UP',
+    LogicalKeyboardKey.arrowDown: 'DOWN',
+    LogicalKeyboardKey.arrowLeft: 'LEFT',
+    LogicalKeyboardKey.arrowRight: 'RIGHT',
+    LogicalKeyboardKey.minus: 'MINUS',
+    LogicalKeyboardKey.equal: 'EQUAL',
+    LogicalKeyboardKey.bracketLeft: 'BRACKETLEFT',
+    LogicalKeyboardKey.bracketRight: 'BRACKETRIGHT',
+    LogicalKeyboardKey.backslash: 'BACKSLASH',
+    LogicalKeyboardKey.semicolon: 'SEMICOLON',
+    LogicalKeyboardKey.quote: 'QUOTE',
+    LogicalKeyboardKey.backquote: 'BACKQUOTE',
+    LogicalKeyboardKey.comma: 'COMMA',
+    LogicalKeyboardKey.period: 'PERIOD',
+    LogicalKeyboardKey.slash: 'SLASH',
+  };
 
   static String _keyName(LogicalKeyboardKey key) {
     if (key == LogicalKeyboardKey.space) return 'SPACE';
     if (key == LogicalKeyboardKey.enter) return 'ENTER';
     if (key == LogicalKeyboardKey.tab) return 'TAB';
     if (key == LogicalKeyboardKey.backspace) return 'BACKSPACE';
+    final named = _namedKeys[key];
+    if (named != null) return named;
     final label = key.keyLabel.toUpperCase();
-    if (label.length == 1 || RegExp(r'^F\d{1,2}$').hasMatch(label)) {
+    if (RegExp(r'^[A-Z0-9]$').hasMatch(label) ||
+        RegExp(r'^F\d{1,2}$').hasMatch(label)) {
       return label;
     }
     return '';
@@ -580,11 +764,18 @@ class _ShortcutRecorderState extends State<_ShortcutRecorder> {
                           width: _recording ? 2 : 1),
                     ),
                     child: _recording
-                        ? Text('Press keys…',
+                        ? Text(
+                            _held == null || _held!.isEmpty
+                                ? 'Press keys…'
+                                : '$_held+…',
                             style: ArcadeTokens.textControl
                                 .copyWith(color: c.accentInk))
-                        : ExcludeSemantics(
-                            child: ArcadeKeyCombo(_shortcutKeys(current))),
+                        : current.isEmpty
+                            ? Text('No shortcut',
+                                style: ArcadeTokens.textControl
+                                    .copyWith(color: c.muted))
+                            : ExcludeSemantics(
+                                child: ArcadeKeyCombo(_shortcutKeys(current))),
                   ),
                 ),
               ),
@@ -599,18 +790,30 @@ class _ShortcutRecorderState extends State<_ShortcutRecorder> {
                     : () => _save(DesktopAdapter.defaultShortcut),
               ),
           ]),
+      if (_recording) ...[
+        const SizedBox(height: ArcadeTokens.space4),
+        Text(
+            'Esc cancels. ${Platform.isMacOS ? 'Delete' : 'Backspace'} clears the shortcut.',
+            style: ArcadeTokens.textCaption.copyWith(color: c.muted)),
+      ],
+      if (_error != null) ...[
+        const SizedBox(height: ArcadeTokens.space8),
+        ArcadeNotice(_error!, tone: ArcadeTone.warn),
+      ],
       if (_conflict != null) ...[
         const SizedBox(height: ArcadeTokens.space8),
         ArcadeNotice(
-          _conflict!,
+          _conflict!['message'] as String? ?? 'That shortcut is in use.',
           tone: ArcadeTone.warn,
           action: Wrap(spacing: ArcadeTokens.space8, children: [
             ArcadeButton(
                 label: 'Choose another', small: true, onPressed: _start),
-            ArcadeButton(
-                label: 'Use anyway',
-                small: true,
-                onPressed: () => _save(_draft!)),
+            if (_conflict!['canOverwrite'] == true)
+              ArcadeButton(
+                  label:
+                      _conflict!['overwriteLabel'] as String? ?? 'Use anyway',
+                  small: true,
+                  onPressed: controller.working ? null : _overwrite),
           ]),
         ),
       ],

@@ -71,6 +71,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: App dev/Arcade-clipboard
+      - name: Put unzip on PATH (flutter-action needs it; the current Windows image has none)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          command -v unzip && exit 0
+          if [ -x "/c/Program Files/Git/usr/bin/unzip.exe" ]; then cygpath -w "/c/Program Files/Git/usr/bin" >> "$GITHUB_PATH"; exit 0; fi
+          choco install unzip -y --no-progress
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
           flutter-version: '3.47.2'
@@ -85,6 +92,8 @@ jobs:
       - name: Install Linux build dependencies
         if: matrix.platform == 'linux'
         run: |
+          # packages.microsoft.com answers 403 for the runner image's own microsoft-prod list; this job needs nothing from it.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libkeybinder-3.0-dev libdbus-1-dev libsecret-1-dev desktop-file-utils librsvg2-bin
       - name: Install Inno Setup

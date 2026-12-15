@@ -163,9 +163,58 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
   }
 
   Future<void> showMainWindow() async {
+    // The picker shares the main window: close it first, or the main window
+    // would open showing the picker.
+    if (_overlayVisible) await onOverlayDismiss?.call();
+    if (Platform.isWindows) await _bringMainWindowOnScreen();
     await windowManager.show();
     await windowManager.focus();
   }
+
+  /// The main window's size when nothing better is known (the runner's).
+  static const Size _mainWindowSize = Size(1000, 680);
+
+  /// Windows parks a minimized window at -32000,-32000 with a caption-sized
+  /// rectangle; a window left there (or restored from there) is "shown" but
+  /// can't be seen. Restore it and put it back on screen.
+  Future<void> _bringMainWindowOnScreen() async {
+    try {
+      await _unminimize(show: true);
+      final position = await windowManager.getPosition();
+      final size = await windowManager.getSize();
+      if (!_usablePlacement(position, size)) {
+        await windowManager.setSize(_mainWindowSize);
+        await windowManager.setAlignment(Alignment.center);
+      }
+    } catch (error) {
+      // Showing the window matters more than its placement.
+      Diagnostics.log('window', 'placement not restored: $error');
+    }
+  }
+
+  /// Whether the window was minimized; it no longer is. window_manager's
+  /// isMinimized can read a minimized window as normal, so Windows asks the
+  /// bridge (IsIconic) first.
+  Future<bool> _unminimize({required bool show}) async {
+    if (Platform.isWindows) {
+      try {
+        final minimized = await _bridge.unminimize(show: show);
+        Diagnostics.log('window', 'unminimize(show: $show): $minimized');
+        return minimized;
+      } on MissingPluginException {
+        // An older bridge: fall back to window_manager below.
+      }
+    }
+    if (!await windowManager.isMinimized()) return false;
+    await windowManager.restore();
+    return true;
+  }
+
+  static bool _usablePlacement(Offset position, Size size) =>
+      position.dx > -10000 &&
+      position.dy > -10000 &&
+      size.width >= 320 &&
+      size.height >= 240;
 
   /// Linux: a second launch (`--show`, `--quit`, a plain start...) forwards
   /// here from the native runner's single instance. Also called when the
@@ -208,8 +257,15 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
   /// Shows the Settings page (the tray's Open Settings item and click).
   void Function()? onOpenSettings;
 
+  /// Tray › Troubleshooting › About: Settings at its About section.
+  void Function()? onOpenAbout;
+
   /// The tray's Private mode item.
   Future<void> Function()? onTogglePrivateMode;
+
+  /// Closes the picker (the app's state and the window's) before the main
+  /// window opens.
+  Future<void> Function()? onOverlayDismiss;
 
   /// Set on the successor started by [restart]: the old process id, which it
   /// waits for before claiming the single instance (see main.dart, main.cc).
@@ -330,8 +386,10 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
         detail: 'Desktop integration has not been initialized.',
       );
 
-  /// The default on every desktop (STANDARD §10): Ctrl+Alt+V, ⌃⌥V on macOS.
-  static const String defaultShortcut = 'CTRL+ALT+V';
+  /// The default for new profiles: Ctrl+Alt+V, and ⌥⌘V on macOS (Arcade's
+  /// macOS shortcut family, Link 1.4 SHORTCUTS.md).
+  static String get defaultShortcut =>
+      Platform.isMacOS ? 'ALT+CMD+V' : 'CTRL+ALT+V';
 
   /// The default before 0.3.0, which profiles from then keep.
   static String get previousDefaultShortcut =>
@@ -415,8 +473,9 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
     );
     if (Platform.isLinux) {
       // Installed up front: SIGUSR1's default action would terminate the app.
-      _signalSubscription ??=
-          ProcessSignal.sigusr1.watch().listen((_) => _requestOverlay());
+      _signalSubscription ??= ProcessSignal.sigusr1.watch().listen(
+          // Only Clipboard's own Hyprland bind sends it (the shortcut).
+          (_) => _requestOverlay(fromShortcut: true));
     }
     if (!Platform.isWindows) {
       // Logout and service managers stop the app with SIGTERM; release the
@@ -441,6 +500,9 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
         await restart();
       } else if (action == 'privateModeRequested') {
         await onTogglePrivateMode?.call();
+      } else if (action == 'aboutRequested') {
+        await showMainWindow();
+        onOpenAbout?.call();
       }
     });
     _initialized = true;
@@ -932,6 +994,25 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
     ));
   }
 
+  /// Lets go of the picker shortcut (SPEC 8.5: an empty `app.shortcuts.set`,
+  /// or another Arcade app taking the chord). The picker stays reachable from
+  /// the tray and `arcade-clipboard --overlay`.
+  Future<void> clearShortcut() async {
+    if (!_initialized || _closed) return;
+    final registered = _registeredHotKey;
+    _registeredHotKey = null;
+    if (registered != null) {
+      try {
+        await hotKeyManager.unregister(registered);
+      } catch (error) {
+        _registeredHotKey = registered;
+        throw DesktopIntegrationException(
+            "Couldn't release the shortcut. $error");
+      }
+    }
+    await _hyprland.removeShortcut();
+  }
+
   String _mainTitle = 'Arcade Clipboard';
 
   /// The window title, "`<Page>` — Arcade Clipboard" (STANDARD §8.1). The
@@ -982,10 +1063,24 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
     }
 
     try {
+      // A minimized window reports its parked placement (-32000,-32000 and a
+      // caption-sized rectangle on Windows); restoring that left the main
+      // window shown off screen. Windows un-minimizes it hidden first, so the
+      // picker gets its own size without the main window flashing, and the
+      // window goes back to minimized when the picker closes.
+      final visible = await windowManager.isVisible();
+      final minimized = Platform.isWindows
+          ? await _unminimize(show: false)
+          : await windowManager.isMinimized();
+      final size = await windowManager.getSize();
+      final position = await windowManager.getPosition();
+      final usable = (Platform.isWindows || !minimized) &&
+          _usablePlacement(position, size);
       _windowSnapshot = _WindowSnapshot(
-        visible: await windowManager.isVisible(),
-        size: await windowManager.getSize(),
-        position: await windowManager.getPosition(),
+        visible: visible,
+        minimized: minimized,
+        size: usable ? size : _mainWindowSize,
+        position: usable ? position : null,
         alwaysOnTop: await windowManager.isAlwaysOnTop(),
         skipTaskbar: await windowManager.isSkipTaskbar(),
         resizable: await windowManager.isResizable(),
@@ -1002,7 +1097,14 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
       } catch (_) {
         // The compositor may ignore client-side positioning requests.
       }
+      await _beforeShow();
       await windowManager.show();
+      // Windows shows a window that was minimized at its normal rectangle,
+      // whatever size it was given while hidden: size the picker again.
+      if (_windowSnapshot?.minimized == true && Platform.isWindows) {
+        await windowManager.setSize(_overlaySize);
+        await windowManager.setAlignment(Alignment.center);
+      }
       await windowManager.focus();
       _overlayVisible = true;
     } catch (error) {
@@ -1026,10 +1128,13 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
   /// title that a runtime window rule floats, sizes, centers and pins at map
   /// time. Dispatchers repeat that placement if the rule is unavailable.
   Future<void> _showHyprlandOverlay() async {
+    // Asked alongside the placement below, so it adds no wait.
+    final animates = _hyprland.animatesWindows();
     try {
       final wasVisible = await windowManager.isVisible();
       _windowSnapshot = _WindowSnapshot(
         visible: wasVisible,
+        minimized: false,
         size: await windowManager.getSize(),
         position: Offset.zero,
         alwaysOnTop: false,
@@ -1044,8 +1149,10 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
           title: _overlayTitle,
           width: _overlaySize.width.toInt(),
           height: _overlaySize.height.toInt());
+      await _beforeShow();
       await windowManager.show();
       _overlayVisible = true;
+      _compositorAnimates = await animates;
       final own = await _hyprland.ownWindow(_overlayTitle);
       if (own != null) {
         if (own['floating'] != true) {
@@ -1312,14 +1419,14 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
     try {
       await hotKeyManager.register(
         replacement,
-        keyDownHandler: (_) => _requestOverlay(),
+        keyDownHandler: (_) => _requestOverlay(fromShortcut: true),
       );
       _registeredHotKey = replacement;
     } catch (error) {
       if (current != null) {
         try {
           await hotKeyManager.register(current,
-              keyDownHandler: (_) => _requestOverlay());
+              keyDownHandler: (_) => _requestOverlay(fromShortcut: true));
           _registeredHotKey = current;
         } catch (_) {
           _registeredHotKey = null;
@@ -1396,12 +1503,20 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
   Future<void> _restoreWindowSnapshot(_WindowSnapshot snapshot) async {
     try {
       await windowManager.setSize(snapshot.size);
-      await windowManager.setPosition(snapshot.position);
+      final position = snapshot.position;
+      if (position != null) {
+        await windowManager.setPosition(position);
+      } else {
+        await windowManager.setAlignment(Alignment.center);
+      }
       await windowManager.setResizable(snapshot.resizable);
       await windowManager.setAlwaysOnTop(snapshot.alwaysOnTop);
       await windowManager.setSkipTaskbar(snapshot.skipTaskbar);
       await windowManager.setTitleBarStyle(TitleBarStyle.normal);
-      if (snapshot.visible) await windowManager.show(inactive: true);
+      if (snapshot.visible) {
+        await windowManager.show(inactive: true);
+        if (snapshot.minimized) await windowManager.minimize();
+      }
     } catch (_) {
       // A compositor may deny geometry restoration after the overlay hid.
     }
@@ -1432,9 +1547,44 @@ class DesktopAdapter with WidgetsBindingObserver, WindowListener {
     }
   }
 
-  Future<void> _requestOverlay() async {
+  Future<void> _requestOverlay({bool fromShortcut = false}) async {
     if (!_initialized || _closed || _onOverlayRequested == null) return;
+    if (fromShortcut) onShortcutUsed?.call();
     await _onOverlayRequested!.call();
+  }
+
+  /// The global shortcut fired (not `--overlay`): Arcade Link's
+  /// `shortcut.used` event, which Tools' tour listens for.
+  void Function()? onShortcutUsed;
+
+  /// Awaited right before the picker's window is shown, so it shows with its
+  /// first frame already painted (PERF-3).
+  Future<void> Function()? beforeOverlayShows;
+
+  Future<void> _beforeShow() async {
+    try {
+      await beforeOverlayShows?.call();
+    } catch (_) {
+      // Showing the picker never depends on this.
+    }
+  }
+
+  /// Whether the compositor animates the picker's window as it maps
+  /// (Hyprland with its animations on). Then the picker skips its own
+  /// entrance, so only one plays (motion spec v2). Read again on every show;
+  /// this is the last answer.
+  bool get compositorAnimatesPicker => _compositorAnimates;
+  bool _compositorAnimates = false;
+
+  /// Remembers the window that has focus now as the paste target (for a
+  /// paste that another Arcade app asked for, after its own window closed).
+  Future<void> rememberFocusedTarget() async {
+    if (Platform.isLinux && _isWayland && _isHyprland) {
+      final target = await _hyprland.captureTarget();
+      _hyprland.target = target.pid == pid ? null : target;
+      return;
+    }
+    await _rememberTarget();
   }
 
   String? _shortcutConflict(DesktopShortcut shortcut) {
@@ -1565,6 +1715,23 @@ class DesktopShortcut {
       'insert' => PhysicalKeyboardKey.insert,
       'home' => PhysicalKeyboardKey.home,
       'end' => PhysicalKeyboardKey.end,
+      'pageup' => PhysicalKeyboardKey.pageUp,
+      'pagedown' => PhysicalKeyboardKey.pageDown,
+      'up' => PhysicalKeyboardKey.arrowUp,
+      'down' => PhysicalKeyboardKey.arrowDown,
+      'left' => PhysicalKeyboardKey.arrowLeft,
+      'right' => PhysicalKeyboardKey.arrowRight,
+      'minus' => PhysicalKeyboardKey.minus,
+      'equal' => PhysicalKeyboardKey.equal,
+      'bracketleft' => PhysicalKeyboardKey.bracketLeft,
+      'bracketright' => PhysicalKeyboardKey.bracketRight,
+      'backslash' => PhysicalKeyboardKey.backslash,
+      'semicolon' => PhysicalKeyboardKey.semicolon,
+      'quote' => PhysicalKeyboardKey.quote,
+      'backquote' => PhysicalKeyboardKey.backquote,
+      'comma' => PhysicalKeyboardKey.comma,
+      'period' => PhysicalKeyboardKey.period,
+      'slash' => PhysicalKeyboardKey.slash,
       _ => throw const DesktopIntegrationException(
           'That key is not supported. Use a letter, number, F1–F24, or a supported navigation key.'),
     };
@@ -1583,6 +1750,23 @@ class DesktopShortcut {
         'TAB' => 'Tab',
         'BACKSPACE' => 'BackSpace',
         'DELETE' => 'Delete',
+        'PAGEUP' => 'Prior',
+        'PAGEDOWN' => 'Next',
+        'UP' => 'Up',
+        'DOWN' => 'Down',
+        'LEFT' => 'Left',
+        'RIGHT' => 'Right',
+        'MINUS' => 'minus',
+        'EQUAL' => 'equal',
+        'BRACKETLEFT' => 'bracketleft',
+        'BRACKETRIGHT' => 'bracketright',
+        'BACKSLASH' => 'backslash',
+        'SEMICOLON' => 'semicolon',
+        'QUOTE' => 'apostrophe',
+        'BACKQUOTE' => 'grave',
+        'COMMA' => 'comma',
+        'PERIOD' => 'period',
+        'SLASH' => 'slash',
         _ => keyName.toUpperCase(),
       };
 
@@ -1624,6 +1808,23 @@ class DesktopShortcut {
       'INSERT' => 'INSERT',
       'HOME' => 'HOME',
       'END' => 'END',
+      'PAGEUP' || 'PAGE_UP' || 'PRIOR' => 'PAGEUP',
+      'PAGEDOWN' || 'PAGE_DOWN' || 'NEXT' => 'PAGEDOWN',
+      'UP' || 'ARROWUP' => 'UP',
+      'DOWN' || 'ARROWDOWN' => 'DOWN',
+      'LEFT' || 'ARROWLEFT' => 'LEFT',
+      'RIGHT' || 'ARROWRIGHT' => 'RIGHT',
+      'MINUS' || '-' => 'MINUS',
+      'EQUAL' || '=' => 'EQUAL',
+      'BRACKETLEFT' || '[' => 'BRACKETLEFT',
+      'BRACKETRIGHT' || ']' => 'BRACKETRIGHT',
+      'BACKSLASH' || '\\' => 'BACKSLASH',
+      'SEMICOLON' || ';' => 'SEMICOLON',
+      'QUOTE' || "'" => 'QUOTE',
+      'BACKQUOTE' || '`' => 'BACKQUOTE',
+      'COMMA' || ',' => 'COMMA',
+      'PERIOD' || '.' => 'PERIOD',
+      'SLASH' || '/' => 'SLASH',
       _ => throw const DesktopIntegrationException(
           'That key is not supported. Use a letter, number, F1–F24, or a supported navigation key.'),
     };
@@ -1767,6 +1968,7 @@ class _LengthPrefixedTextDecoder {
 class _WindowSnapshot {
   const _WindowSnapshot({
     required this.visible,
+    required this.minimized,
     required this.size,
     required this.position,
     required this.alwaysOnTop,
@@ -1775,8 +1977,11 @@ class _WindowSnapshot {
   });
 
   final bool visible;
+  final bool minimized;
   final Size size;
-  final Offset position;
+
+  /// Null when the window had no usable placement (it was minimized).
+  final Offset? position;
   final bool alwaysOnTop;
   final bool skipTaskbar;
   final bool resizable;

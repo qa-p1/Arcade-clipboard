@@ -14,8 +14,10 @@ import 'design/arcade_icons.dart';
 import 'design/arcade_theme.dart';
 import 'design/arcade_widgets.dart';
 import 'models.dart';
+import 'motion.dart';
 import 'platform/desktop_adapter.dart';
 import 'services/app_controller.dart';
+import 'services/clip_ranking.dart';
 import 'services/invite_qr_decoder.dart';
 import 'services/link_service.dart';
 
@@ -58,6 +60,7 @@ class _ArcadeAppState extends State<ArcadeApp> {
         builder: (context, _) => MaterialApp(
           debugShowCheckedModeBanner: false,
           title: 'Arcade Clipboard',
+          scrollBehavior: const ArcadeScrollBehavior(),
           themeMode: widget.controller.themeMode,
           theme: arcadeTheme(Brightness.light, clipboardAppId),
           darkTheme: arcadeTheme(Brightness.dark, clipboardAppId),

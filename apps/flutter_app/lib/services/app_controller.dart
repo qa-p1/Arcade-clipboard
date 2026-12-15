@@ -11,6 +11,7 @@ import '../platform/desktop_adapter.dart';
 import '../platform/mobile_share_bridge.dart';
 import 'app_settings.dart';
 import 'clip_capture.dart';
+import 'clip_ranking.dart';
 import 'core_api.dart';
 import 'diagnostics.dart';
 import 'keyring_help.dart';
@@ -51,6 +52,16 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Bumped when the tray asks for the Settings page.
   final ValueNotifier<int> settingsRequests = ValueNotifier(0);
+
+  /// Settings should scroll to About once it is shown (tray › Troubleshooting › About).
+  final ValueNotifier<bool> aboutRequested = ValueNotifier(false);
+
+  /// Whether the picker's window is on screen, so its entrance plays where
+  /// it can be seen.
+  final ValueNotifier<bool> overlayOnScreen = ValueNotifier(false);
+
+  /// Pastes from the picker, kept on this device only (never synced).
+  final ClipRanking ranking = ClipRanking();
   late final LinkService _link =
       LinkService(_core, startedInBackground: _startInBackground);
   final MobileShareBridge _mobile;
@@ -141,6 +152,27 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// "0.3.0", from the Rust core; null until it answers.
   String? get appVersion => _appVersion;
+
+  /// The card after an update, once per minor version; a new profile skips it.
+  static const whatsNew = (
+    minor: '1.3',
+    points: [
+      'The picker learns the clips you pick and has quick filters.',
+      'Space previews a clip in Arcade Look.',
+      'Your clips can show up in Arcade Find (never in Private mode, never passwords or keys).',
+      'Tray › Troubleshooting holds Restart and About.',
+    ],
+  );
+  bool get whatsNewVisible => _whatsNewVisible;
+  bool _whatsNewVisible = false;
+
+  Future<void> dismissWhatsNew() async {
+    _whatsNewVisible = false;
+    notifyListeners();
+    final prefs = await AppSettings.instance();
+    await prefs.setString('whats_new_seen', whatsNew.minor);
+  }
+
   String? _appVersion;
   String get relayUrl => _relayUrl;
   bool get backgroundEnabled => _backgroundEnabled;
@@ -158,6 +190,11 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   bool get historyLoading => _historyLoading;
   bool get devicesLoading => _devicesLoading;
   bool get overlayOpen => _overlayOpen;
+
+  /// The compositor animates the picker's window itself (Hyprland with its
+  /// animations on), so the picker skips its own entrance.
+  bool get compositorAnimatesPicker =>
+      _desktopReady && _desktop.compositorAnimatesPicker;
 
   /// The app waiting for a clip from the picker, if any.
   String? get linkPickFor => _linkPickFor;
@@ -233,6 +270,13 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
         _desktopCapabilities = await _desktop.requestPasteAccess();
       });
 
+  /// A new attempt (recording another shortcut) clears the last action's
+  /// error, such as an app that didn't give up a shortcut.
+  void clearActionError() {
+    _clearError('action');
+    _notifyListeners();
+  }
+
   void dismissNotice() {
     final dismissed = _notice;
     _notice = null;
@@ -298,6 +342,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       // address are not encrypted, so the folder is the user's alone.
       await _makePrivate(support);
       _supportDirectory = support;
+      unawaited(ranking.load(File('${support.path}/picker-ranking.json')));
       // Recent diagnostics lines for Tools' "Report a problem" (manifest `logs`).
       unawaited(Diagnostics.configure(support).then((_) {
         for (final moved in folders?.moved ?? const <String>[]) {
@@ -311,14 +356,25 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       // A profile from before 0.3.0 keeps the shortcut it had then, even if
       // it never saved one; new profiles get the shared default.
       final existingProfile = prefs.containsKey('device_name');
+      final seen = prefs.getString('whats_new_seen');
+      if (!existingProfile) {
+        await prefs.setString('whats_new_seen', whatsNew.minor);
+      } else if (seen != whatsNew.minor) {
+        _whatsNewVisible = true;
+      }
       final deviceName = prefs.getString('device_name') ?? _defaultDeviceName();
       await prefs.setString('device_name', deviceName);
       var savedShortcut = prefs.getString('mesh_shortcut');
-      if (savedShortcut == null && existingProfile) {
-        savedShortcut = DesktopAdapter.previousDefaultShortcut;
+      if (savedShortcut == null) {
+        // A new profile keeps the default it started with, so a later default
+        // (macOS ⌥⌘V) changes only new installs; before, its second start
+        // looked like a pre-0.3 profile and switched to the old default.
+        savedShortcut = existingProfile
+            ? DesktopAdapter.previousDefaultShortcut
+            : DesktopAdapter.defaultShortcut;
         await prefs.setString('mesh_shortcut', savedShortcut);
       }
-      _shortcut = savedShortcut ?? DesktopAdapter.defaultShortcut;
+      _shortcut = savedShortcut;
       _themeMode = switch (prefs.getString('appearance_mode')) {
         'light' => ThemeMode.light,
         'dark' => ThemeMode.dark,
@@ -380,6 +436,11 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
           _desktop.setRichCaptureHandler(_captureRichFromDesktop);
           _desktop.onQuit = shutdown;
           _desktop.onOpenSettings = () => settingsRequests.value++;
+          _desktop.onOverlayDismiss = dismissOverlay;
+          _desktop.onOpenAbout = () {
+            aboutRequested.value = true;
+            settingsRequests.value++;
+          };
           _link.onQuit = _desktop.quit;
           _link.onShow = _desktop.showMainWindow;
           _link.onOverlay = openOverlay;
@@ -394,6 +455,10 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
           };
           _link.onRestart = _desktop.restart;
           _link.onShortcutSet = _setShortcutFromLink;
+          _link.onSearchRun = _runSearchPick;
+          _desktop.onShortcutUsed =
+              () => unawaited(_link.shortcutUsed('picker'));
+          _desktop.beforeOverlayShows = _paintBeforeShow;
           _desktop.onTogglePrivateMode =
               () => setPrivatePause(_status?.paused != true, cause: 'tray');
           _link.listen();
@@ -418,7 +483,10 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
           }
           await _syncDesktopCaptureEnabled();
           if (_desktopCapabilities?.globalShortcut == true) {
-            await _desktop.configureShortcut(_shortcut);
+            // An empty shortcut was cleared (SPEC 8.5); nothing to register.
+            if (_shortcut.isNotEmpty) {
+              await _desktop.configureShortcut(_shortcut);
+            }
           } else {
             final notice = _desktopCapabilities?.detail.isNotEmpty == true
                 ? _desktopCapabilities!.detail
@@ -683,6 +751,14 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
           return b.createdAt.compareTo(a.createdAt);
         });
 
+  /// The picker's order (see [ClipRanking.rank]): the newest 250 clips,
+  /// pinned first, then by recency lifted by how often each was pasted.
+  List<ClipboardItem> _rankedItems(List<ClipboardItem> items,
+      {required int limit}) {
+    final ranked = ranking.rank(_recentItems(items, limit: limit));
+    return ranked.length > limit ? ranked.sublist(0, limit) : ranked;
+  }
+
   List<ClipboardItem> _recentItems(List<ClipboardItem> items,
           {required int limit}) =>
       [...items]
@@ -742,7 +818,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       final data =
           await _core.invoke('history', {'query': cleanedQuery, 'limit': 250});
       if (generation != _overlayHistoryGeneration || _disposed) return;
-      _overlayItems = _recentItems(_parseHistory(data), limit: 250);
+      _overlayItems = _rankedItems(_parseHistory(data), limit: 250);
       _clearError('overlay-history');
     } catch (exception) {
       if (generation == _overlayHistoryGeneration && !_disposed) {
@@ -1019,11 +1095,22 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> clearHistory({bool includePinned = false}) => _perform(() async {
         await _core.invoke('clear_history', {'include_pinned': includePinned});
-        if (includePinned) await _removeFileExports();
+        if (includePinned) {
+          await _removeFileExports();
+          await ranking.clear();
+        }
         await refreshHistory(query: _query);
         _notice =
             includePinned ? 'History cleared.' : 'Unpinned history cleared.';
       });
+
+  /// Forgets which clips were pasted from the picker; it goes back to
+  /// newest first, pinned clips on top.
+  Future<void> clearPickerRanking() async {
+    await ranking.clear();
+    _notice = 'Picker ranking cleared.';
+    _notifyListeners();
+  }
 
   Future<void> setThemeMode(ThemeMode mode) async {
     try {
@@ -1065,25 +1152,43 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
             : 'Desktop clipboard capture is off.';
       });
 
-  Future<void> configureShortcut(String shortcut) async => _perform(() async {
-        final cleaned = shortcut.trim();
-        if (cleaned.isEmpty) {
-          throw const AppActionException('Enter a shortcut combination.');
-        }
-        if (!_desktopReady || _desktopCapabilities?.globalShortcut != true) {
+  /// Saves and registers the picker shortcut; an empty one clears it (the
+  /// picker stays in the tray menu and `arcade-clipboard --overlay`).
+  Future<void> configureShortcut(String shortcut) async =>
+      _perform(() => _applyShortcut(shortcut.trim()));
+
+  /// "Take it from `App`" (Link 1.4): the other app lets go of the chord
+  /// first, so registering it here doesn't meet it still held.
+  Future<void> takeShortcut(
+          String shortcut, String appId, String shortcutId) async =>
+      _perform(() async {
+        final refused = await _link.releaseShortcut(appId, shortcutId);
+        if (refused != null) {
           throw AppActionException(
-            _desktopCapabilities?.detail.isNotEmpty == true
-                ? _desktopCapabilities!.detail
-                : 'Global shortcuts are available on desktop.',
-          );
+              "$refused didn't give up the shortcut. Change it in $refused, or choose another.");
         }
-        await _desktop.configureShortcut(cleaned);
-        final prefs = await AppSettings.instance();
-        await prefs.setString('mesh_shortcut', cleaned);
-        _shortcut = cleaned;
-        unawaited(_link.configure(cleaned).catchError((Object _) {}));
-        _notice = 'Shortcut updated.';
+        await _applyShortcut(shortcut.trim());
       });
+
+  Future<void> _applyShortcut(String cleaned) async {
+    if (!_desktopReady || _desktopCapabilities?.globalShortcut != true) {
+      throw AppActionException(
+        _desktopCapabilities?.detail.isNotEmpty == true
+            ? _desktopCapabilities!.detail
+            : 'Global shortcuts are available on desktop.',
+      );
+    }
+    if (cleaned.isEmpty) {
+      await _desktop.clearShortcut();
+    } else {
+      await _desktop.configureShortcut(cleaned);
+    }
+    final prefs = await AppSettings.instance();
+    await prefs.setString('mesh_shortcut', cleaned);
+    _shortcut = cleaned;
+    unawaited(_link.configure(cleaned).catchError((Object _) {}));
+    _notice = cleaned.isEmpty ? 'Shortcut cleared.' : 'Shortcut updated.';
+  }
 
   /// macOS first run from a disk image or Downloads: offer the move to
   /// Applications. `true` when this copy is relaunching from Applications.
@@ -1121,7 +1226,12 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
             'Bind `arcade-clipboard --overlay` in your desktop\'s keyboard settings.',
       };
     }
-    await _desktop.configureShortcut(accelerator);
+    // An empty accelerator clears the binding (SPEC 8.5: another app took it).
+    if (accelerator.isEmpty) {
+      await _desktop.clearShortcut();
+    } else {
+      await _desktop.configureShortcut(accelerator);
+    }
     final prefs = await AppSettings.instance();
     await prefs.setString('mesh_shortcut', accelerator);
     _shortcut = accelerator;
@@ -1263,6 +1373,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       await dismissOverlay();
       return;
     }
+    final shown = Stopwatch()..start();
     _overlayBusy = true;
     _notifyListeners();
     try {
@@ -1271,17 +1382,90 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       // Show the already loaded history on the first frame; the query below
       // only refreshes it.
       if ((_query ?? '').isEmpty && _items.isNotEmpty) {
-        _overlayItems = _recentItems(_items, limit: 250);
+        _overlayItems = _rankedItems(_items, limit: 250);
       }
       unawaited(searchOverlay(''));
       _notifyListeners();
       await _desktop.showOverlay(paste: _linkPick == null);
+      overlayOnScreen.value = true;
+      unawaited(_reportFirstFrame(shown));
     } catch (exception) {
       _overlayOpen = false;
+      overlayOnScreen.value = false;
       _setError(exception, source: 'overlay');
     } finally {
       _overlayBusy = false;
       _notifyListeners();
+    }
+  }
+
+  /// Whether a frame arrives while the window is hidden. Some platforms
+  /// pause frames for hidden windows; after one wait runs out the picker is
+  /// shown at once, as before.
+  bool _hiddenFramesArrive = true;
+
+  /// PERF-3: the picker's content is built and painted in the hidden window
+  /// first, so its window shows with that frame instead of a blank one. Waits
+  /// at most 40 ms, once per session if frames don't come.
+  Future<void> _paintBeforeShow() async {
+    if (!_hiddenFramesArrive || _disposed) return;
+    var painted = false;
+    await Future.any([
+      WidgetsBinding.instance.endOfFrame.then((_) => painted = true),
+      Future<void>.delayed(const Duration(milliseconds: 40)),
+    ]);
+    if (!painted) _hiddenFramesArrive = false;
+  }
+
+  /// PERF-3: records the time from the shortcut to the first frame painted
+  /// after the picker's window is shown (`status.firstFrameMs`).
+  Future<void> _reportFirstFrame(Stopwatch shown) async {
+    try {
+      await WidgetsBinding.instance.endOfFrame
+          .timeout(const Duration(seconds: 2));
+    } on TimeoutException {
+      return;
+    }
+    shown.stop();
+    lastFirstFrameMs = shown.elapsedMilliseconds;
+    await _link.recordFirstFrame(shown.elapsedMilliseconds);
+  }
+
+  /// The last picker show's shortcut-to-first-frame time, in ms.
+  int? lastFirstFrameMs;
+
+  /// Arcade Find ran one of Clipboard's rows (`search.run`). The core has
+  /// already read the clip again and checked it may be used. Paste goes to
+  /// the window that has focus once Find's own window is gone; when that
+  /// can't work, the clip is copied instead.
+  Future<void> _runSearchPick(String id, String action) async {
+    if (!_desktopReady || _disposed) return;
+    try {
+      final payload =
+          ClipboardPayload.fromJson(await _core.invoke('payload', {'id': id}));
+      final item = ClipboardItem(
+          id: id,
+          originDevice: '',
+          sourceName: '',
+          createdAt: DateTime.now(),
+          text: payload.text,
+          kind: payload.kind,
+          pinned: false);
+      if (action == 'paste' && _desktopCapabilities?.paste != false) {
+        unawaited(ranking.record(id));
+        // Find hides its window first; paste into what has focus then.
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        try {
+          await _desktop.rememberFocusedTarget();
+          await _copyOrPaste(item, paste: true, preloaded: payload);
+          return;
+        } catch (exception) {
+          Diagnostics.log('link', 'search paste fell back to copy: $exception');
+        }
+      }
+      await _copyOrPaste(item, paste: false, preloaded: payload);
+    } catch (exception) {
+      Diagnostics.log('link', 'search.run failed: $exception');
     }
   }
 
@@ -1332,6 +1516,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     _overlayHistoryGeneration++;
     _overlaySearchLoading = false;
     _overlayOpen = false;
+    overlayOnScreen.value = false;
     _notifyListeners();
     try {
       await _desktop.hideOverlay();
@@ -1347,6 +1532,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     _overlayHistoryGeneration++;
     _overlaySearchLoading = false;
     _overlayOpen = false;
+    overlayOnScreen.value = false;
     _notifyListeners();
     if (_linkPick != null) {
       // Picking for another Arcade app: the clip goes back to it.
@@ -1358,6 +1544,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       await _answerLinkPick(itemId: item.id);
       return;
     }
+    unawaited(ranking.record(item.id));
     try {
       await _desktop.hideOverlay();
       if (_desktopCapabilities?.paste != false) {
@@ -1417,8 +1604,10 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _copyOrPaste(ClipboardItem item,
-      {required bool paste, bool plainText = false}) async {
-    final payload = await loadPayload(item);
+      {required bool paste,
+      bool plainText = false,
+      ClipboardPayload? preloaded}) async {
+    final payload = preloaded ?? await loadPayload(item);
     if (payload.representations.isEmpty ||
         (plainText && payload.text.isNotEmpty)) {
       if (_desktopReady) {

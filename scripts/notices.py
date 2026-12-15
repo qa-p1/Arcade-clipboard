@@ -261,11 +261,19 @@ def link_vendored(meta):
     if len(versions) != 1:
         sys.exit(f"notices: scripts/VENDORED names more than one Arcade Link version: {sorted(versions)}")
     tag, commit = versions.pop()
-    pinned = re.search(r'^arcade-link = \{[^}]*tag = "([^"]+)"', (ROOT / "Cargo.toml").read_text(encoding="utf-8"), re.M)
+    cargo = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+    pinned = re.search(r'^arcade-link = \{[^}]*tag = "([^"]+)"', cargo, re.M)
     link = next(p for p in meta["packages"] if p["name"] == "arcade-link")
-    if not pinned or pinned.group(1) != tag or not (link["source"] or "").endswith(commit):
+    source = link["source"] or ""
+    # Between Link releases the crate may be pinned to a commit (`rev`): the lock must hold that commit, and the
+    # vendored files keep the release scripts/VENDORED names until the next sync-design.py.
+    by_rev = re.search(r'^arcade-link = \{[^}]*rev = "([0-9a-f]{40})"', cargo, re.M)
+    if by_rev:
+        if not source.endswith(by_rev.group(1)):
+            sys.exit(f"notices: Cargo.toml pins Arcade Link at {by_rev.group(1)[:7]} but the lock uses {source[-7:]}")
+    elif not pinned or pinned.group(1) != tag or not source.endswith(commit):
         sys.exit(f"notices: scripts/VENDORED records Arcade Link {tag} ({commit[:7]}) but Cargo.toml and the lock "
-                 f"use {pinned and pinned.group(1)} ({(link['source'] or '')[-7:]})")
+                 f"use {pinned and pinned.group(1)} ({source[-7:]})")
     root = checkout_root(Path(link["manifest_path"]).parent)
     return {
         "label": f"Arcade Link {tag} ({commit[:7]}): installer and shortcut assets, design kit, Arcade icons, "

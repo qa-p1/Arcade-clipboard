@@ -26,6 +26,8 @@ mod payload;
 mod portable_settings;
 mod profile_lock;
 mod relay_transport;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod search;
 mod secret;
 mod store;
 mod transport;

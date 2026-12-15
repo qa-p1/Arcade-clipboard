@@ -57,6 +57,31 @@ class FakeCoreApi implements CoreApi {
           'shortcuts': linkShortcuts,
           'watching': true
         };
+      // Link 1.4 shortcut checks, as the core answers them: another Arcade
+      // app's shortcut is a conflict that can be taken.
+      case 'link_shortcut_check':
+        final wanted = _fakeChord(arguments['accelerator'] as String? ?? '');
+        final own = _fakeChord(arguments['own'] as String? ?? '');
+        for (final used in linkShortcuts) {
+          if (wanted.isEmpty || wanted == own) break;
+          if (_fakeChord(used['accelerator'] as String) == wanted) {
+            final name = used['name'] as String;
+            return {
+              'conflict': {
+                'message': '$name already uses ${arguments['accelerator']}.',
+                'canOverwrite': true,
+                'overwriteLabel': 'Take it from $name',
+                'appId': used['app'],
+                'shortcutId': used['id'],
+              }
+            };
+          }
+        }
+        return {'conflict': null};
+      case 'link_shortcut_release':
+        return {'released': true, 'name': arguments['app']};
+      case 'link_shortcut_record':
+        return {'hooked': false};
       case 'link_diagnostics':
       case 'link_configure':
         return {'registry': '/test/arcade/apps', 'listening': true};
@@ -270,4 +295,22 @@ class _Waiter {
   final int afterRevision;
   final Completer<Map<String, dynamic>> completer =
       Completer<Map<String, dynamic>>();
+}
+
+String _fakeChord(String value) {
+  final parts = value
+      .toLowerCase()
+      .split('+')
+      .map((p) => switch (p.trim()) {
+            'control' => 'ctrl',
+            'option' => 'alt',
+            'cmd' || 'command' || 'meta' || 'win' => 'super',
+            final other => other,
+          })
+      .where((p) => p.isNotEmpty)
+      .toList();
+  if (parts.isEmpty) return '';
+  final key = parts.removeLast();
+  parts.sort();
+  return [...parts, key].join('+');
 }

@@ -62,7 +62,10 @@ guint get_mods(const std::vector<std::string>& modifiers) {
     else if (modifiers[i] == "control")
       mod = GDK_CONTROL_MASK;
     else if (modifiers[i] == "meta")
-      mod = GDK_META_MASK;
+      // The Super (Windows) key. GDK_META_MASK is the Meta key, which most
+      // X keymaps put on Mod1 with Alt: Super+Alt then fails to map, and a
+      // Super chord would grab Alt instead.
+      mod = GDK_SUPER_MASK;
     else if (modifiers[i] == "shift")
       mod = GDK_SHIFT_MASK;
     mods = mods | mod;

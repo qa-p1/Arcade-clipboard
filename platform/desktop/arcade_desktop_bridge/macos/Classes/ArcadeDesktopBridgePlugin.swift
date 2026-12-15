@@ -295,22 +295,29 @@ public class ArcadeDesktopBridgePlugin: NSObject, FlutterPlugin {
       button.toolTip = "Arcade Clipboard"
     }
     let menu = NSMenu()
-    // The standard tray order (STANDARD §8): open, Settings, separator,
-    // app-level actions, Quit last.
+    // The standard tray (Link 1.4 SPEC §8.3): Open, Settings, the app's own
+    // items, Troubleshooting (Restart, About), separator, Quit last.
     let open = NSMenuItem(title: "Open Arcade Clipboard", action: #selector(openMainWindow), keyEquivalent: "")
     open.target = self
     menu.addItem(open)
     let settings = NSMenuItem(title: "Settings", action: #selector(openSettings), keyEquivalent: ",")
     settings.target = self
     menu.addItem(settings)
-    menu.addItem(.separator())
     let privateMode = NSMenuItem(title: "Private mode", action: #selector(togglePrivateMode), keyEquivalent: "")
     privateMode.target = self
     menu.addItem(privateMode)
     privateModeItem = privateMode
+    let troubleshooting = NSMenu(title: "Troubleshooting")
     let restart = NSMenuItem(title: "Restart Arcade Clipboard", action: #selector(restartApplication), keyEquivalent: "")
     restart.target = self
-    menu.addItem(restart)
+    troubleshooting.addItem(restart)
+    let about = NSMenuItem(title: "About Arcade Clipboard", action: #selector(openAbout), keyEquivalent: "")
+    about.target = self
+    troubleshooting.addItem(about)
+    let troubleshootingItem = NSMenuItem(title: "Troubleshooting", action: nil, keyEquivalent: "")
+    troubleshootingItem.submenu = troubleshooting
+    menu.addItem(troubleshootingItem)
+    menu.addItem(.separator())
     let quit = NSMenuItem(title: "Quit Arcade Clipboard", action: #selector(quitApplication), keyEquivalent: "q")
     quit.target = self
     menu.addItem(quit)
@@ -322,6 +329,7 @@ public class ArcadeDesktopBridgePlugin: NSObject, FlutterPlugin {
   @objc private func openMainWindow() { channel?.invokeMethod("showMainWindow", arguments: nil) }
   @objc private func openSettings() { channel?.invokeMethod("showSettings", arguments: nil) }
   @objc private func restartApplication() { channel?.invokeMethod("restartRequested", arguments: nil) }
+  @objc private func openAbout() { channel?.invokeMethod("aboutRequested", arguments: nil) }
   @objc private func togglePrivateMode() { channel?.invokeMethod("privateModeRequested", arguments: nil) }
   @objc private func quitApplication() { channel?.invokeMethod("quitRequested", arguments: nil) }
 

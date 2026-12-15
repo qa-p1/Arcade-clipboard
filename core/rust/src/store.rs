@@ -471,8 +471,27 @@ impl Store {
         limit: usize,
         stop: &dyn Fn() -> bool,
     ) -> Result<Vec<HistoryItem>, String> {
-        self.expire()?;
         let needle = query.unwrap_or_default().trim().to_lowercase();
+        self.history_filtered(limit, stop, &|item| {
+            needle.is_empty()
+                || contains_folded(&item.text, &needle)
+                || contains_folded(&item.source_name, &needle)
+                || contains_folded(&item.kind, &needle)
+                || item.representations.iter().any(|representation| {
+                    contains_folded(representation.name.as_deref().unwrap_or_default(), &needle)
+                })
+        })
+    }
+
+    /// History rows, newest first (pinned first), that `keep` accepts; the
+    /// rest as [`Store::history_until`].
+    pub fn history_filtered(
+        &mut self,
+        limit: usize,
+        stop: &dyn Fn() -> bool,
+        keep: &dyn Fn(&HistoryItem) -> bool,
+    ) -> Result<Vec<HistoryItem>, String> {
+        self.expire()?;
         let limit = limit.clamp(1, MAX_RETAINED_ITEMS);
         let cipher = XChaCha20Poly1305::new((&self.key).into());
         let mut statement = self
@@ -534,17 +553,10 @@ impl Store {
                     None => continue,
                 },
             };
-            if !needle.is_empty()
-                && !contains_folded(&item.text, &needle)
-                && !contains_folded(&item.source_name, &needle)
-                && !contains_folded(&item.kind, &needle)
-                && !item.representations.iter().any(|representation| {
-                    contains_folded(representation.name.as_deref().unwrap_or_default(), &needle)
-                })
-            {
+            item.pinned = pinned;
+            if !keep(&item) {
                 continue;
             }
-            item.pinned = pinned;
             item.preview = short_preview(&item.preview);
             out.push(item);
             if out.len() >= limit {
@@ -575,7 +587,7 @@ impl Store {
         Ok(aad)
     }
 
-    fn history_metadata(&self, id: &str) -> Result<Option<HistoryItem>, String> {
+    pub(crate) fn history_metadata(&self, id: &str) -> Result<Option<HistoryItem>, String> {
         let cached = self
             .conn
             .query_row(

@@ -74,6 +74,8 @@ jobs:
         timeout-minutes: 15
         run: |
           for i in 1 2 3; do
+            # packages.microsoft.com answers 403 for the runner image's own microsoft-prod list; this job needs nothing from it.
+            sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
             sudo apt-get update -o Acquire::Retries=3 && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
               --no-install-recommends xvfb xauth dbus-x11 desktop-file-utils libfuse2t64 gnome-keyring libsecret-tools \
               xdotool xclip libgl1-mesa-dri libegl1 libegl-mesa0 libgl1 libglx0 libglx-mesa0 libglvnd0 libgles2 \
