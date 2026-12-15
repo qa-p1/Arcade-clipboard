@@ -35,11 +35,12 @@ impl Core {
         }
     }
 
+    /// Sends `message` to every connected member but `exclude`; returns how many took it.
     pub(super) async fn broadcast(
         &self,
         message: WireMessage,
         exclude: Option<&str>,
-    ) -> Result<(), String> {
+    ) -> Result<usize, String> {
         let active = {
             let state = self.state.lock().await;
             state
@@ -59,10 +60,13 @@ impl Core {
                 .map(|(id, entry)| (id.clone(), entry.generation, entry.outbound.clone()))
                 .collect::<Vec<_>>()
         };
+        let mut delivered = 0;
         for (peer_id, generation, outbound) in targets {
             let result =
                 tokio::time::timeout(Duration::from_secs(15), outbound.send(message.clone())).await;
-            if !matches!(result, Ok(Ok(()))) {
+            if matches!(result, Ok(Ok(()))) {
+                delivered += 1;
+            } else {
                 if let Ok(mut connections) = self.connections.lock() {
                     if connections
                         .get(&peer_id)
@@ -75,15 +79,21 @@ impl Core {
                 }
             }
         }
-        Ok(())
+        Ok(delivered)
     }
 
-    pub(super) async fn broadcast_item(&self, item: WireItem) -> Result<(), String> {
+    /// Sends a clip to every connected member; returns how many members took all of it.
+    pub(super) async fn broadcast_item(&self, item: WireItem) -> Result<usize, String> {
+        let mut delivered = usize::MAX;
         for message in item_messages(&item)? {
-            self.broadcast(message, None).await?;
+            delivered = delivered.min(self.broadcast(message, None).await?);
         }
         // Offline capture is durable; reconnect catch-up delivers it.
-        Ok(())
+        Ok(if delivered == usize::MAX {
+            0
+        } else {
+            delivered
+        })
     }
 
     pub(super) async fn membership_snapshot(
@@ -284,6 +294,11 @@ impl Core {
             (owner, forwarded, new_item)
         };
         if inserted {
+            // A clip copied a moment ago on another device; catch-up of older clips after a
+            // reconnect stays quiet.
+            if store::now_ms().saturating_sub(item.created_at) < FRESH_RECEIVE_MS {
+                self.sound("clipboard.received");
+            }
             self.touch();
         }
         if forwarded {

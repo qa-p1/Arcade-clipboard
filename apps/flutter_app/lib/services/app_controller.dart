@@ -87,6 +87,10 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   String _relayUrl = '';
   String? _mobileDiscoveryConfig;
   bool _backgroundEnabled = true;
+  // Clipboard's own Sounds choices ('same' follows all Arcade apps).
+  String _soundEnabled = 'same';
+  String _soundVolume = 'same';
+  String _soundFrequent = 'same';
   bool _launchAtLogin = false;
   Directory? _supportDirectory;
   int _retentionHours = 0; // 0 is Forever
@@ -177,6 +181,9 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   String? _appVersion;
   String get relayUrl => _relayUrl;
   bool get backgroundEnabled => _backgroundEnabled;
+  String get soundEnabled => _soundEnabled;
+  String get soundVolume => _soundVolume;
+  String get soundFrequent => _soundFrequent;
   bool get launchAtLogin => _launchAtLogin;
   int get retentionHours => _retentionHours;
   int get maxStorageMb => _maxStorageMb;
@@ -385,6 +392,12 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       _automaticDesktopCapture =
           prefs.getBool('automatic_desktop_capture') ?? desktopAvailable;
       _backgroundEnabled = prefs.getBool('background_enabled') ?? true;
+      _soundEnabled =
+          soundChoice('sound_enabled', prefs.getString('sound_enabled'));
+      _soundVolume =
+          soundChoice('sound_volume', prefs.getString('sound_volume'));
+      _soundFrequent =
+          soundChoice('sound_frequent', prefs.getString('sound_frequent'));
       if (desktopAvailable && LinkService.supported) await _link.load();
       _link.onChanged = _notifyListeners;
       Map<String, dynamic>? initialized;
@@ -405,6 +418,10 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       }
       _status = MeshStatus.fromJson(initialized);
       _revision = _status!.revision;
+      if (desktopAvailable) {
+        // Sounds are never worth a failed start.
+        await _applySoundSetting().catchError((Object _) {});
+      }
       await _loadSettings();
       await refreshStatus();
       if (_status?.hasMesh == true) {
@@ -986,6 +1003,42 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
             ? 'Remote relay disconnected.'
             : 'Relay settings saved.';
       });
+
+  /// Changes one of Clipboard's own Sounds choices ('sound_enabled',
+  /// 'sound_volume' or 'sound_frequent'); 'same' follows all Arcade apps.
+  Future<void> setSoundChoice(String key, String value) async =>
+      _perform(() async {
+        final choice = soundChoice(key, value);
+        final prefs = await AppSettings.instance();
+        await prefs.setString(key, choice);
+        switch (key) {
+          case 'sound_enabled':
+            _soundEnabled = choice;
+          case 'sound_volume':
+            _soundVolume = choice;
+          case 'sound_frequent':
+            _soundFrequent = choice;
+        }
+        await _applySoundSetting();
+      });
+
+  Future<void> _applySoundSetting() async {
+    bool? flag(String value) => value == 'same' ? null : value == 'true';
+    await _core.invoke('sound_setting', {
+      'values': {
+        if (flag(_soundEnabled) != null) 'enabled': flag(_soundEnabled),
+        if (_soundVolume != 'same') 'volume': int.parse(_soundVolume),
+        if (flag(_soundFrequent) != null) 'frequent': flag(_soundFrequent),
+      }
+    });
+  }
+
+  /// A paste from history makes its sound; a sound that can't play never
+  /// stops the paste.
+  void _pasteSound() {
+    unawaited(_core.invoke('sound', {'event': 'paste'}).then((_) {},
+        onError: (Object _) {}));
+  }
 
   Future<void> setBackgroundEnabled(bool enabled) async => _perform(() async {
         await _desktop.setBackgroundEnabled(enabled);
@@ -1614,6 +1667,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       if (_desktopReady) {
         if (paste) {
           await _desktop.pasteText(payload.text);
+          _pasteSound();
         } else {
           await _desktop.copyText(payload.text);
         }
@@ -1666,6 +1720,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     if (_desktopReady) {
       if (paste) {
         await _desktop.pasteContent(formats: formats, files: files);
+        _pasteSound();
       } else {
         await _desktop.copyContent(formats: formats, files: files);
       }
@@ -2039,4 +2094,13 @@ Future<void> _makePrivate(Directory directory) async {
   } on ProcessException {
     Diagnostics.log('folders', 'could not make a folder private');
   }
+}
+
+/// A saved Sounds choice, or 'same' (follow all Arcade apps) when it is
+/// missing or not one the settings offer.
+String soundChoice(String key, String? value) {
+  const flags = {'same', 'true', 'false'};
+  const volumes = {'same', '25', '50', '75', '100'};
+  final allowed = key == 'sound_volume' ? volumes : flags;
+  return value != null && allowed.contains(value) ? value : 'same';
 }

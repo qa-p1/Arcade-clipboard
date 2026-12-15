@@ -34,7 +34,7 @@ x25519-dalek = { version = "3.0.0", features = ["static_secrets"] }
 # Desktop only: phones aren't Arcade Link participants (no local sockets
 # between apps, background limits).
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-arcade-link.workspace = true
+arcade-link = { workspace = true, features = ["sound"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3.6.3", default-features = false, features = ["sync-secret-service", "crypto-rust", "vendored"] }

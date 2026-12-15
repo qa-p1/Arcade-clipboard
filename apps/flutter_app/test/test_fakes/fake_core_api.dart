@@ -242,6 +242,9 @@ class FakeCoreApi implements CoreApi {
         );
         _waiters.add(waiter);
         return waiter.completer.future;
+      case 'sound_setting':
+      case 'sound':
+        return {'ok': true};
       default:
         throw UnsupportedError('Unexpected fake core operation: $operation');
     }

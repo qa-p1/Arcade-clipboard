@@ -81,6 +81,16 @@ begin
       QuitRunningClipboard;
       DeleteFile(ClipboardArcadeRoot + '\apps\arcade.clipboard.json');
       RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'ArcadeClipboard');
+      // Clipboard's sounds in the Windows Sound panel (Arcade Link SPEC 8.8).
+      RegDeleteKeyIncludingSubkeys(HKCU, 'AppEvents\Schemes\Apps\arcade.clipboard');
+      RegDeleteKeyIncludingSubkeys(HKCU, 'AppEvents\EventLabels\clipboard.copy');
+      RegDeleteKeyIncludingSubkeys(HKCU, 'AppEvents\EventLabels\clipboard.synced');
+      RegDeleteKeyIncludingSubkeys(HKCU, 'AppEvents\EventLabels\clipboard.received');
+      RegDeleteKeyIncludingSubkeys(HKCU, 'AppEvents\EventLabels\clipboard.paste');
+      RegDeleteKeyIncludingSubkeys(HKCU, 'AppEvents\EventLabels\clipboard.pin');
+      RegDeleteKeyIncludingSubkeys(HKCU, 'AppEvents\EventLabels\clipboard.delete');
+      RegDeleteKeyIncludingSubkeys(HKCU, 'AppEvents\EventLabels\clipboard.paired');
+      RegDeleteKeyIncludingSubkeys(HKCU, 'AppEvents\EventLabels\clipboard.pairfail');
     end;
   end;
 end;

@@ -448,24 +448,39 @@ pub(super) async fn run_owner_pair(
     let (mut secure, transcript) = session;
     let session_id = invitation.invite.session_id.clone();
     let peer_id = peer.device_id.clone();
-    if !exchange_pairing_approval(
+    // Up to the commit reaching the new device, a failure is heard as pairing failing; a decline is silent.
+    let failed = |error: String| {
+        core.sound("clipboard.pairfail");
+        Err(error)
+    };
+    match exchange_pairing_approval(
         &mut stream,
         &mut secure,
         decision,
         invitation.invite.expires_at,
     )
-    .await?
+    .await
     {
-        remove_pairing(&core, &session_id);
-        return Ok(());
+        Ok(true) => {}
+        Ok(false) => {
+            remove_pairing(&core, &session_id);
+            return Ok(());
+        }
+        Err(error) => return failed(error),
     }
     set_pairing_state(&core, &session_id, "approval_sent");
     if invitation.invite.expires_at <= store::now_ms() {
         remove_pairing(&core, &session_id);
-        return Err("Pairing invitation expired before both devices approved".into());
+        return failed("Pairing invitation expired before both devices approved".into());
     }
-    let commit = commit_owner_pair(&core, &invitation, &peer, remote_addr).await?;
-    transport::send_secure(&mut stream, &mut secure, &commit).await?;
+    let commit = match commit_owner_pair(&core, &invitation, &peer, remote_addr).await {
+        Ok(commit) => commit,
+        Err(error) => return failed(error),
+    };
+    if let Err(error) = transport::send_secure(&mut stream, &mut secure, &commit).await {
+        return failed(error);
+    }
+    core.sound("clipboard.paired");
     let (certificates, revocations) = core.membership_snapshot().await?;
     core.broadcast(
         WireMessage::MembershipSnapshot {
@@ -627,12 +642,18 @@ pub(super) async fn run_client_pair(
     route: &'static str,
 ) {
     let (mut secure, handshake) = session;
-    if !matches!(
-        exchange_pairing_approval(&mut stream, &mut secure, decision, invite.expires_at).await,
-        Ok(true)
-    ) {
-        remove_pairing(&core, &session_id);
-        return;
+    match exchange_pairing_approval(&mut stream, &mut secure, decision, invite.expires_at).await {
+        Ok(true) => {}
+        // Declined here or on the other device: nothing failed.
+        Ok(false) => {
+            remove_pairing(&core, &session_id);
+            return;
+        }
+        Err(_) => {
+            core.sound("clipboard.pairfail");
+            remove_pairing(&core, &session_id);
+            return;
+        }
     }
     set_pairing_state(&core, &session_id, "approval_sent");
     loop {
@@ -649,7 +670,10 @@ pub(super) async fn run_client_pair(
                 _ => break,
             };
         match message {
-            WireMessage::PairDecision { accepted: false } => break,
+            WireMessage::PairDecision { accepted: false } => {
+                remove_pairing(&core, &session_id);
+                return;
+            }
             WireMessage::PairDecision { accepted: true } => continue,
             WireMessage::PairCommit {
                 mesh_id,
@@ -677,6 +701,7 @@ pub(super) async fn run_client_pair(
                 if core.start().await.is_err() {
                     break;
                 }
+                core.sound("clipboard.paired");
                 transport::start_peer(
                     core,
                     invite.host_device_id.clone(),
@@ -691,6 +716,7 @@ pub(super) async fn run_client_pair(
             _ => break,
         }
     }
+    core.sound("clipboard.pairfail");
     remove_pairing(&core, &session_id);
 }
 

@@ -118,12 +118,13 @@ dependencies = [
 
 [[package]]
 name = "arcade-link"
-version = "1.4.0"
-source = "git+https://github.com/qa-p1/Arcade-Link?tag=v1.4.0#365e60f4f9e4fb6a046da6a5ae6cb6cf3349a204"
+version = "1.5.0"
+source = "git+https://github.com/qa-p1/Arcade-Link?rev=6e845987d10c0d62e0ba1d54b65fa3f5b902476f#6e845987d10c0d62e0ba1d54b65fa3f5b902476f"
 dependencies = [
  "getrandom 0.4.3",
  "interprocess",
  "libc",
+ "libloading",
  "notify",
  "serde",
  "serde_json",
@@ -2110,6 +2111,16 @@ checksum = "328c4789d42200f1eeec05bd86c9c13c7f091d2ba9a6ea35acdf51f31bc0f043"
 dependencies = [
  "cc",
  "pkg-config",
+]
+
+[[package]]
+name = "libloading"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d7c4b02199fee7c5d21a5ae7d8cfa79a6ef5bb2fc834d6e9058e89c825efdc55"
+dependencies = [
+ "cfg-if",
+ "windows-link",
 ]
 
 [[package]]
