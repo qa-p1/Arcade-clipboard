@@ -56,13 +56,14 @@ FILE_CONTENT = "papaya budget\nline two of the user's file\n"
 RETENTION_HOURS = "168"
 MAX_STORAGE_MB = "1024"
 APPEARANCE = "dark"
-# Where the controls are in OLD's window (1040x740, content origin at the window's corner). Measured on 1.0.0 (the
-# previous release since 2026-11-21; 0.3.2's page was laid out differently): the Settings page, scrolled down by 12
-# wheel clicks for the two drop-downs, scrolled back for Appearance. A drop-down's menu opens with the current value
+# Where the controls are in OLD's window (1040x740, content origin at the window's corner). Measured on 1.3.0 (the
+# previous release since 2026-12-16; 1.3.0's Settings page added rows above the drop-downs, and 1.0.0's positions
+# clicked the "Add what you copy" switch instead): the Settings page, scrolled down by 12 wheel clicks for the two
+# drop-downs, scrolled back for Appearance. A drop-down's menu opens with the current value
 # over the button, so the positions of "7 days" and "1 GB" assume the defaults (Forever, 256 MB).
 UI_DARK = (963, 138)
-UI_KEEP_DROPDOWN, UI_KEEP_7_DAYS = (950, 72), (940, 224)
-UI_BUDGET_DROPDOWN, UI_BUDGET_1_GB = (950, 137), (936, 184)
+UI_KEEP_DROPDOWN, UI_KEEP_7_DAYS = (950, 102), (940, 254)
+UI_BUDGET_DROPDOWN, UI_BUDGET_1_GB = (950, 166), (936, 213)
 UI_SCROLL_AT = (620, 400)
 
 
