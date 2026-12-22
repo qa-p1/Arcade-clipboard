@@ -5,6 +5,26 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **A long history stays quick.** The History, Pinned and other lists build only the rows on screen, instead of every
+  loaded clip at once.
+- **A type or device filter looks further back.** When a filter leaves only a few clips showing, older pages load by
+  themselves until there is enough to show, so a filter no longer looks empty while matching clips exist.
+- The picker's hint says **Clear search** for Escape while you are searching, and a long device name shortens instead
+  of cutting off the time beside it.
+- Private mode's description says what it does: nothing you copy is saved or shared until you turn it off.
+
+### Fixed
+
+- **A picture's preview belongs to its own clip.** When the list moved, a row could keep showing the thumbnail of the
+  clip that was there before.
+- **The phone's selected tab is readable.** Its icon was white on pale pink in the light theme.
+- **An app that doesn't read its input can't hang a request.** Asking another Arcade app for something now ends at its
+  time limit even when that app never reads what Clipboard sends it.
+- **"This clipboard profile is already open"** no longer appears when Clipboard restarts its core while a device is
+  connecting or another program is being started.
+
 ## [1.4.0] - 2026-12-15
 
 ### Added

@@ -403,7 +403,10 @@ class _MeshOverlayState extends State<MeshOverlay>
                               _previewAction(items[selectedIndex]) != null)
                             (const ['Space'], 'Preview')
                           else
-                            (const ['Esc'], 'Close'),
+                            (
+                              const ['Esc'],
+                              _search.text.isEmpty ? 'Close' : 'Clear search'
+                            ),
                         ]),
                       ]),
                 ),
@@ -509,11 +512,19 @@ class _OverlayClipRow extends StatelessWidget {
             const SizedBox(width: ArcadeTokens.space6),
           ],
           ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 160),
-            child: Text('${item.sourceName} · ${_relativeTime(item.createdAt)}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: ArcadeTokens.textCaption.copyWith(color: c.muted)),
+            constraints: const BoxConstraints(maxWidth: 192),
+            // A long device name gives way; the time is always whole.
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(
+                child: Text(item.sourceName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: ArcadeTokens.textCaption.copyWith(color: c.muted)),
+              ),
+              Text(' · ${_relativeTime(item.createdAt)}',
+                  maxLines: 1,
+                  style: ArcadeTokens.textCaption.copyWith(color: c.muted)),
+            ]),
           ),
         ]),
         selected: selected,

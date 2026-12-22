@@ -703,23 +703,22 @@ fn one_shot(
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| LinkError::new(ErrorCode::LaunchFailed, e.to_string()))?;
-    let sent = child
+    // On its own thread: a provider that never reads its input would otherwise
+    // hold this one in the write, past the deadline and deaf to Cancel.
+    let mut stdin = child
         .stdin
         .take()
-        .ok_or_else(|| LinkError::internal("no input pipe"))
-        .and_then(|mut stdin| {
-            stdin
-                .write_all(
-                    Message::request(
-                        1,
-                        "invoke",
-                        serde_json::to_value(request).unwrap_or(Value::Null),
-                    )
-                    .to_line()
-                    .as_bytes(),
-                )
-                .map_err(|e| LinkError::internal(e.to_string()))
-        });
+        .ok_or_else(|| LinkError::internal("no input pipe"))?;
+    let line = Message::request(
+        1,
+        "invoke",
+        serde_json::to_value(request).unwrap_or(Value::Null),
+    )
+    .to_line();
+    std::thread::spawn(move || {
+        // A failed write shows as the provider ending without a result.
+        let _ = stdin.write_all(line.as_bytes());
+    });
     let stdout = child
         .stdout
         .take()
@@ -735,7 +734,7 @@ fn one_shot(
             }
         }
     });
-    let result = sent.and_then(|_| loop {
+    let result = loop {
         if cancel.load(Ordering::SeqCst) {
             break Err(LinkError::cancelled());
         }
@@ -769,7 +768,7 @@ fn one_shot(
                 ))
             }
         }
-    });
+    };
     // Even a provider that emits a result but forgets to exit must not leak.
     let _ = child.kill();
     let _ = child.wait();
@@ -812,6 +811,35 @@ pub(crate) fn open_releases(app: &str) -> Result<Value, LinkError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A provider that never reads its input: the request (larger than a pipe
+    /// holds) must not block the caller past its deadline.
+    #[cfg(unix)]
+    #[test]
+    fn a_provider_that_ignores_its_input_ends_at_the_deadline() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let provider = dir.path().join("provider");
+        std::fs::write(&provider, "#!/bin/sh\nexec sleep 20\n").unwrap();
+        std::fs::set_permissions(&provider, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut manifest = Manifest::new("arcade.test", "1.0.0", &provider.to_string_lossy());
+        manifest.launch.invoke = Some(Vec::new());
+        let request: InvokeRequest = serde_json::from_value(json!({
+            "action": "test.echo",
+            "inputs": [{"type": "text/plain", "text": "x".repeat(400_000)}],
+        }))
+        .unwrap();
+        let started = Instant::now();
+        let result = one_shot(
+            &manifest,
+            &request,
+            1,
+            &AtomicBool::new(false),
+            started + Duration::from_millis(400),
+        );
+        assert_eq!(result.unwrap_err().code, ErrorCode::Timeout);
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
 
     #[test]
     fn offers_hide_missing_disabled_unavailable_and_wrong_kind() {

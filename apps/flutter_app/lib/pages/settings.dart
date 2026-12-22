@@ -149,6 +149,7 @@ class _SettingsPageState extends State<_SettingsPage> {
           ),
           ArcadeRow(
             title: 'Frequent sounds',
+            subtitleMaxLines: 8,
             subtitle: 'The tick each time you copy.',
             trailing: _Choice<String>(
               value: controller.soundFrequent,
@@ -163,6 +164,7 @@ class _SettingsPageState extends State<_SettingsPage> {
               controller.desktopCapabilities?.paste == false)
             ArcadeRow(
               title: 'Paste into other apps',
+              subtitleMaxLines: 8,
               subtitle:
                   'macOS needs Accessibility access to paste into the app you were using.',
               trailing: ArcadeButton(
@@ -179,18 +181,21 @@ class _SettingsPageState extends State<_SettingsPage> {
         if (desktop && controller.desktopCapabilities?.globalShortcut == true)
           ArcadeRow(
             title: 'Open the quick picker',
+            subtitleMaxLines: 8,
             subtitle: 'Shows your clips over the app you are using.',
             extra: _ShortcutRecorder(controller: controller),
           )
         else if (desktop)
           const ArcadeRow(
             title: 'Open the quick picker',
+            subtitleMaxLines: 8,
             subtitle:
                 'This desktop doesn’t let apps register a global shortcut. Bind `arcade-clipboard --overlay` in your desktop’s keyboard settings.',
           )
         else
           ArcadeRow(
             title: 'Clipboard keyboard',
+            subtitleMaxLines: 8,
             subtitle: Platform.isIOS
                 ? 'Turn on Arcade Clipboard in Settings › General › Keyboard › Keyboards, then switch to it with the globe key to insert shared text.'
                 : 'Turn on Arcade Clipboard in your keyboard settings, then switch to it to insert shared text.',
@@ -239,7 +244,7 @@ class _SettingsPageState extends State<_SettingsPage> {
         ArcadeSwitchRow(
           title: 'Private mode',
           subtitle:
-              'Stops new clips from entering your mesh until you turn it off.',
+              'Nothing you copy is saved or shared until you turn it off.',
           value: controller.status?.paused ?? false,
           onChanged: working ? null : controller.setPrivatePause,
         ),
@@ -254,11 +259,13 @@ class _SettingsPageState extends State<_SettingsPage> {
         else
           const ArcadeRow(
             title: 'Share to your devices',
+            subtitleMaxLines: 8,
             subtitle:
                 'In another app, open Share and choose Arcade Clipboard. Open Arcade Clipboard to sync items waiting in your inbox.',
           ),
         ArcadeRow(
           title: 'Keep history',
+          subtitleMaxLines: 8,
           subtitle:
               'Unpinned clips are deleted after this time. Pinned clips stay until you unpin or delete them.',
           trailing: _Choice<int>(
@@ -274,6 +281,7 @@ class _SettingsPageState extends State<_SettingsPage> {
         ),
         ArcadeRow(
           title: 'Storage budget',
+          subtitleMaxLines: 8,
           subtitle:
               '${formatSize(controller.storageUsedBytes)} used of ${_budgetLabel(controller.maxStorageMb)}. When history is over the budget, the oldest unpinned clips are deleted. Pinned clips are never deleted automatically.',
           trailing: _Choice<int>(
@@ -288,6 +296,7 @@ class _SettingsPageState extends State<_SettingsPage> {
         ),
         ArcadeRow(
           title: 'Clear unpinned history',
+          subtitleMaxLines: 8,
           subtitle: 'Deletes unpinned clips here and on your paired devices.',
           trailing: ArcadeButton(
               label: 'Clear unpinned history…',
@@ -298,6 +307,7 @@ class _SettingsPageState extends State<_SettingsPage> {
         if (desktop)
           ArcadeRow(
             title: 'Picker ranking',
+            subtitleMaxLines: 8,
             subtitle:
                 'Clips you paste often rise in the quick picker. What you paste is counted on this computer only and is never synced.',
             trailing: ArcadeButton(
@@ -316,6 +326,7 @@ class _SettingsPageState extends State<_SettingsPage> {
         return ArcadeListSection(title: 'Sync', children: [
           ArcadeRow(
             title: 'Status',
+            subtitleMaxLines: 8,
             subtitle: controller.status?.diagnostic.isNotEmpty == true
                 ? controller.status!.diagnostic
                 : 'Clips are encrypted on this device before they sync.',
@@ -333,6 +344,7 @@ class _SettingsPageState extends State<_SettingsPage> {
           ),
           ArcadeRow(
             title: 'Remote relay',
+            subtitleMaxLines: 8,
             subtitle:
                 'Connects devices on different networks. Clips stay end-to-end encrypted. Leave it empty to sync on your local network only.',
             extra: TextField(
@@ -369,6 +381,7 @@ class _SettingsPageState extends State<_SettingsPage> {
           return ArcadeListSection(title: 'About', children: [
             ArcadeRow(
               title: 'Arcade Clipboard',
+              subtitleMaxLines: 8,
               subtitle: version.isEmpty
                   ? null
                   : 'Version $version · ${about?.channel ?? 'stable'}',
@@ -381,6 +394,7 @@ class _SettingsPageState extends State<_SettingsPage> {
                 title: about?.toolsInstalled == true
                     ? 'Updates are managed by Arcade Tools'
                     : 'Updates',
+                subtitleMaxLines: 8,
                 subtitle: about?.toolsInstalled == true
                     ? 'Arcade Tools installs new versions of Arcade Clipboard.'
                     : 'Install Arcade Tools to keep Arcade Clipboard up to date, or download new versions from the releases page.',
@@ -404,6 +418,7 @@ class _SettingsPageState extends State<_SettingsPage> {
             if (desktop)
               ArcadeRow(
                 title: 'Logs',
+                subtitleMaxLines: 8,
                 subtitle: controller.logsFolder,
                 trailing: ArcadeButton(
                     label: 'Open logs folder',
@@ -413,6 +428,7 @@ class _SettingsPageState extends State<_SettingsPage> {
               ),
             ArcadeRow(
               title: 'Diagnostics',
+              subtitleMaxLines: 8,
               subtitle:
                   'Version, platform and connection details for a bug report. Never your clips or keys.',
               trailing: ArcadeButton(

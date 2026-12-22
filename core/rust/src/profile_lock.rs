@@ -43,6 +43,13 @@ impl ProfileLock {
     }
 }
 
+impl Drop for ProfileLock {
+    fn drop(&mut self) {
+        // Closing the file isn't enough while a copy of it is open, as in a program that is just being started.
+        let _ = FileExt::unlock(&self._file);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -56,6 +63,17 @@ mod tests {
             error.contains("already open"),
             "expected 'already open' error, got: {error}"
         );
+        drop(first);
+        assert!(ProfileLock::acquire(directory.path()).is_ok());
+    }
+
+    /// A program being started holds copies of this process's files until it runs its own code. The lock must not
+    /// live on in such a copy, or reopening the profile says it is already open.
+    #[test]
+    fn drop_releases_the_lock_even_while_a_copy_of_the_file_is_open() {
+        let directory = tempfile::tempdir().unwrap();
+        let first = ProfileLock::acquire(directory.path()).unwrap();
+        let _copy = first._file.try_clone().unwrap();
         drop(first);
         assert!(ProfileLock::acquire(directory.path()).is_ok());
     }
