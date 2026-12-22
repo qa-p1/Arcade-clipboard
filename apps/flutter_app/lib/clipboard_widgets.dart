@@ -404,13 +404,21 @@ class ClipThumbnail extends StatefulWidget {
 }
 
 class _ClipThumbnailState extends State<ClipThumbnail> {
-  late final Future<Uint8List?> _image =
-      widget.controller.loadPayload(widget.item).then((payload) {
+  late Future<Uint8List?> _image = _load();
+
+  Future<Uint8List?> _load() async {
+    final payload = await widget.controller.loadPayload(widget.item);
     for (final value in payload.representations) {
       if (value.mimeType.startsWith('image/')) return value.bytes;
     }
     return null;
-  });
+  }
+
+  @override
+  void didUpdateWidget(ClipThumbnail old) {
+    super.didUpdateWidget(old);
+    if (old.item.id != widget.item.id) _image = _load();
+  }
 
   @override
   Widget build(BuildContext context) => SizedBox.square(

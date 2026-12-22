@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:arcade_clipboard/app.dart';
@@ -38,6 +39,92 @@ void main() {
     expect(fixture.core.calls.length, before);
     expect(find.textContaining('Quick Look'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  group('a long history', () {
+    Map<String, dynamic> clip(String id, int age,
+            {String kind = 'text', List<int>? image}) =>
+        {
+          'id': id,
+          'origin_device': 'device-1',
+          'source_name': 'Work laptop',
+          'created_at': DateTime.now().millisecondsSinceEpoch - age * 60000,
+          'text': image == null ? 'clip $id' : '',
+          if (image != null) 'preview': id,
+          'kind': kind,
+          'pinned': false,
+          if (image != null)
+            'representations': [
+              {'mime_type': 'image/png', 'data_base64': base64Encode(image)}
+            ],
+        };
+
+    /// Like the core: at most `limit` clips, newest first.
+    void answerPages(FakeCoreApi core) =>
+        core.replies['history'] = (arguments) async => {
+              'items': core.historyItems
+                  .take(arguments['limit'] as int? ?? 250)
+                  .toList(),
+              'total': core.historyItems.length,
+            };
+
+    testWidgets(
+        'builds only the rows on screen, and filters look past page one',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1180, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final fixture =
+          (await tester.runAsync(() => _Fixture.create(hasMesh: true)))!;
+      addTearDown(fixture.dispose);
+      fixture.core.historyItems.addAll([
+        for (var i = 0; i < 480; i++)
+          clip('$i', i, kind: i == 420 ? 'url' : 'text'),
+      ]);
+      answerPages(fixture.core);
+      await tester.pumpWidget(ArcadeApp(controller: fixture.controller));
+      await fixture.controller.refreshHistory();
+      await tester.pumpAndSettle();
+      expect(fixture.controller.items, hasLength(250));
+      expect(find.text('clip 0'), findsOneWidget);
+      expect(find.byTooltip('Clip actions').evaluate().length, lessThan(40));
+
+      await tester.tap(find.text('Links'));
+      await tester.pumpAndSettle();
+      expect(find.text('clip 420'), findsOneWidget);
+      expect(find.text('No matching clips'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a new image leaves every row with its own thumbnail',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1180, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final fixture =
+          (await tester.runAsync(() => _Fixture.create(hasMesh: true)))!;
+      addTearDown(fixture.dispose);
+      fixture.core.historyItems.addAll([
+        clip('second', 2, kind: 'image', image: [2]),
+        clip('first', 3, kind: 'image', image: [1]),
+      ]);
+      await tester.pumpWidget(ArcadeApp(controller: fixture.controller));
+      await fixture.controller.refreshHistory();
+      await tester.pumpAndSettle();
+      fixture.core.historyItems
+          .insert(0, clip('third', 1, kind: 'image', image: [3]));
+      await fixture.controller.refreshHistory();
+      await tester.pumpAndSettle();
+      List<int> shown(String id) => tester
+          .widgetList<Image>(find.descendant(
+              of: find.byKey(ValueKey(id)).first, matching: find.byType(Image)))
+          .map((image) => image.image)
+          .map((image) => image is ResizeImage ? image.imageProvider : image)
+          .whereType<MemoryImage>()
+          .single
+          .bytes;
+      expect(shown('third'), [3]);
+      expect(shown('second'), [2]);
+      expect(shown('first'), [1]);
+    });
   });
 
   testWidgets(

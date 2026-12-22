@@ -74,6 +74,7 @@ class _ClipboardPageState extends State<_ClipboardPage> {
             _matches(_filter, item) &&
             (_source.isEmpty || item.originDevice == _source))
         .toList();
+    _fillFiltered(controller, items.length);
     final filtered = _search.text.trim().isNotEmpty ||
         _filter != _ClipFilter.all ||
         _source.isNotEmpty;
@@ -92,7 +93,9 @@ class _ClipboardPageState extends State<_ClipboardPage> {
     final subtitle = '${formatCount(total)} ${total == 1 ? 'clip' : 'clips'} · '
         '${deviceCount == 0 ? 'not synced with other devices yet' : 'synced with $deviceCount ${deviceCount == 1 ? 'device' : 'devices'}'}';
 
-    final Widget list;
+    // Rows, or what stands in for them.
+    var rows = const <Widget>[];
+    Widget? list;
     if (items.isEmpty && controller.historyLoading) {
       list = ArcadeListSection(
           children: [for (var i = 0; i < 4; i++) const ArcadeSkeletonRow()]);
@@ -130,9 +133,10 @@ class _ClipboardPageState extends State<_ClipboardPage> {
               ],
             );
     } else {
-      list = ArcadeListSection(children: [
+      rows = [
         for (final item in items)
           _ClipboardRow(
+            key: ValueKey(item.id),
             controller: controller,
             item: item,
             onTap: () => showClipDetail(context, controller, item),
@@ -141,7 +145,7 @@ class _ClipboardPageState extends State<_ClipboardPage> {
             onDelete: () => controller.deleteItem(item),
             onResend: () => controller.resendItem(item),
           ),
-      ]);
+      ];
     }
 
     return CallbackShortcuts(
@@ -151,149 +155,174 @@ class _ClipboardPageState extends State<_ClipboardPage> {
         const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
             _searchFocus.requestFocus,
       },
-      child: _PageFrame(children: [
-        ArcadePageHead(title: 'History', subtitle: subtitle, actions: [
-          ArcadeButton(
-            label: 'Add clip',
-            icon: 'plus',
-            onPressed: controller.working || paused
-                ? null
-                : () => showAddClip(context, controller),
-          ),
-          ArcadeButton(
-            label: 'Clear history…',
-            variant: ArcadeButtonVariant.danger,
-            onPressed: controller.working || total == 0 ? null : _clearHistory,
-          ),
-        ]),
-        _Messages(controller: controller),
-        WaitingPhoto(controller: controller),
-        LinkWorkStatus(controller: controller),
-        if (controller.whatsNewVisible)
-          Padding(
-            padding: const EdgeInsets.only(bottom: ArcadeTokens.space12),
-            child: ArcadeNotice(
-                AppController.whatsNew.points.map((p) => '• $p').join('\n'),
-                title:
-                    "What's new in Arcade Clipboard ${AppController.whatsNew.minor}",
-                action: ArcadeButton(
-                    label: 'Got it',
-                    small: true,
-                    onPressed: controller.dismissWhatsNew)),
-          ),
-        if (paused)
-          Padding(
-            padding: const EdgeInsets.only(bottom: ArcadeTokens.space12),
-            child: ArcadeNotice(
-                'Nothing you copy is being saved or shared. Existing clips are still available.',
-                tone: ArcadeTone.warn,
-                title: 'Private mode',
-                action: ArcadeButton(
-                    label: 'Turn off',
-                    small: true,
-                    onPressed: () => controller.setPrivatePause(false,
-                        cause: 'history header'))),
-          ),
-        if (controller.status?.connection == 'offline' &&
-            controller.devices.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: ArcadeTokens.space12),
-            child: ArcadeNotice(
-                'Offline. Clips sync when your devices reconnect.',
-                action: ArcadeButton(
-                    label: 'Devices',
-                    small: true,
-                    onPressed: widget.onGoToDevices)),
-          ),
-        ArcadeSearchField(
-          controller: _search,
-          focusNode: _searchFocus,
-          hint: 'Search clips',
-          onChanged: _onSearch,
-        ),
-        const SizedBox(height: ArcadeTokens.space12),
-        Wrap(
-            spacing: ArcadeTokens.space8,
-            runSpacing: ArcadeTokens.space8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: ArcadeSegmented<_ClipFilter>(
-                  options: const [
-                    (_ClipFilter.all, 'All'),
-                    (_ClipFilter.text, 'Text'),
-                    (_ClipFilter.images, 'Images'),
-                    (_ClipFilter.links, 'Links'),
-                    (_ClipFilter.files, 'Files'),
-                    (_ClipFilter.pinned, 'Pinned'),
-                  ],
-                  value: _filter,
-                  onChanged: (value) => setState(() => _filter = value),
-                ),
+      child: _ListPageFrame(
+          before: [
+            ArcadePageHead(title: 'History', subtitle: subtitle, actions: [
+              ArcadeButton(
+                label: 'Add clip',
+                icon: 'plus',
+                onPressed: controller.working || paused
+                    ? null
+                    : () => showAddClip(context, controller),
               ),
-              PopupMenuButton<String>(
-                tooltip: 'Filter by source device',
-                onSelected: (value) => setState(() => _source = value),
-                itemBuilder: (_) => [
-                  const PopupMenuItem(value: '', child: Text('All devices')),
-                  for (final source in sources.entries)
-                    PopupMenuItem(value: source.key, child: Text(source.value)),
-                ],
-                child: IgnorePointer(
+              ArcadeButton(
+                label: 'Clear history…',
+                variant: ArcadeButtonVariant.danger,
+                onPressed:
+                    controller.working || total == 0 ? null : _clearHistory,
+              ),
+            ]),
+            _Messages(controller: controller),
+            WaitingPhoto(controller: controller),
+            LinkWorkStatus(controller: controller),
+            if (controller.whatsNewVisible)
+              Padding(
+                padding: const EdgeInsets.only(bottom: ArcadeTokens.space12),
+                child: ArcadeNotice(
+                    AppController.whatsNew.points.map((p) => '• $p').join('\n'),
+                    title:
+                        "What's new in Arcade Clipboard ${AppController.whatsNew.minor}",
+                    action: ArcadeButton(
+                        label: 'Got it',
+                        small: true,
+                        onPressed: controller.dismissWhatsNew)),
+              ),
+            if (paused)
+              Padding(
+                padding: const EdgeInsets.only(bottom: ArcadeTokens.space12),
+                child: ArcadeNotice(
+                    'Nothing you copy is being saved or shared. Existing clips are still available.',
+                    tone: ArcadeTone.warn,
+                    title: 'Private mode',
+                    action: ArcadeButton(
+                        label: 'Turn off',
+                        small: true,
+                        onPressed: () => controller.setPrivatePause(false,
+                            cause: 'history header'))),
+              ),
+            if (controller.status?.connection == 'offline' &&
+                controller.devices.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: ArcadeTokens.space12),
+                child: ArcadeNotice(
+                    'Offline. Clips sync when your devices reconnect.',
+                    action: ArcadeButton(
+                        label: 'Devices',
+                        small: true,
+                        onPressed: widget.onGoToDevices)),
+              ),
+            ArcadeSearchField(
+              controller: _search,
+              focusNode: _searchFocus,
+              hint: 'Search clips',
+              onChanged: _onSearch,
+            ),
+            const SizedBox(height: ArcadeTokens.space12),
+            Wrap(
+                spacing: ArcadeTokens.space8,
+                runSpacing: ArcadeTokens.space8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: ArcadeSegmented<_ClipFilter>(
+                      options: const [
+                        (_ClipFilter.all, 'All'),
+                        (_ClipFilter.text, 'Text'),
+                        (_ClipFilter.images, 'Images'),
+                        (_ClipFilter.links, 'Links'),
+                        (_ClipFilter.files, 'Files'),
+                        (_ClipFilter.pinned, 'Pinned'),
+                      ],
+                      value: _filter,
+                      onChanged: (value) => setState(() => _filter = value),
+                    ),
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: 'Filter by source device',
+                    onSelected: (value) => setState(() => _source = value),
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(
+                          value: '', child: Text('All devices')),
+                      for (final source in sources.entries)
+                        PopupMenuItem(
+                            value: source.key, child: Text(source.value)),
+                    ],
+                    child: IgnorePointer(
+                      child: ArcadeButton(
+                        label: _source.isEmpty
+                            ? 'All devices'
+                            : sources[_source] ?? 'Device',
+                        icon: 'monitor',
+                        small: true,
+                        onPressed: () {},
+                      ),
+                    ),
+                  ),
+                ]),
+            const SizedBox(height: ArcadeTokens.space16),
+            if (controller.historyLoading && items.isNotEmpty)
+              const Padding(
+                  padding: EdgeInsets.only(bottom: ArcadeTokens.space8),
+                  child: LinearProgressIndicator(minHeight: 2)),
+            if (list != null) list,
+          ],
+          rows: rows,
+          after: [
+            if (controller.hasMoreHistory)
+              Padding(
+                padding: const EdgeInsets.only(top: ArcadeTokens.space12),
+                child: Center(
                   child: ArcadeButton(
-                    label: _source.isEmpty
-                        ? 'All devices'
-                        : sources[_source] ?? 'Device',
-                    icon: 'monitor',
-                    small: true,
-                    onPressed: () {},
+                    label: 'Load more clips',
+                    variant: ArcadeButtonVariant.ghost,
+                    onPressed: controller.historyLoading
+                        ? null
+                        : controller.loadMoreHistory,
                   ),
                 ),
               ),
-            ]),
-        const SizedBox(height: ArcadeTokens.space16),
-        if (controller.historyLoading && items.isNotEmpty)
-          const Padding(
-              padding: EdgeInsets.only(bottom: ArcadeTokens.space8),
-              child: LinearProgressIndicator(minHeight: 2)),
-        list,
-        if (controller.hasMoreHistory)
-          Padding(
-            padding: const EdgeInsets.only(top: ArcadeTokens.space12),
-            child: Center(
-              child: ArcadeButton(
-                label: 'Load more clips',
-                variant: ArcadeButtonVariant.ghost,
-                onPressed: controller.historyLoading
-                    ? null
-                    : controller.loadMoreHistory,
+            if (items.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: ArcadeTokens.space12),
+                child: Row(children: [
+                  Text(
+                      '${formatCount(items.length)} ${items.length == 1 ? 'clip' : 'clips'}',
+                      style: ArcadeTokens.textSmall.copyWith(color: c.muted)),
+                  const Spacer(),
+                  if (controller.desktopCapabilities?.globalShortcut == true &&
+                      MediaQuery.sizeOf(context).width >= 1000)
+                    InkWell(
+                      onTap: controller.openOverlay,
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Text('Quick picker',
+                            style: ArcadeTokens.textSmall
+                                .copyWith(color: c.muted)),
+                        const SizedBox(width: ArcadeTokens.space6),
+                        ArcadeKeyCombo(_shortcutKeys(controller.shortcut)),
+                      ]),
+                    ),
+                ]),
               ),
-            ),
-          ),
-        if (items.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: ArcadeTokens.space12),
-            child: Row(children: [
-              Text(
-                  '${formatCount(items.length)} ${items.length == 1 ? 'clip' : 'clips'}',
-                  style: ArcadeTokens.textSmall.copyWith(color: c.muted)),
-              const Spacer(),
-              if (controller.desktopCapabilities?.globalShortcut == true &&
-                  MediaQuery.sizeOf(context).width >= 1000)
-                InkWell(
-                  onTap: controller.openOverlay,
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Text('Quick picker',
-                        style: ArcadeTokens.textSmall.copyWith(color: c.muted)),
-                    const SizedBox(width: ArcadeTokens.space6),
-                    ArcadeKeyCombo(_shortcutKeys(controller.shortcut)),
-                  ]),
-                ),
-            ]),
-          ),
-      ]),
+          ]),
     );
+  }
+
+  /// The type and device filters look through the clips that are loaded. While
+  /// one is on and shows less than a screen of clips, older ones are loaded
+  /// too, so "Images" doesn't come up empty because the last 250 were text.
+  void _fillFiltered(AppController controller, int shown) {
+    final narrowed = _filter != _ClipFilter.all || _source.isNotEmpty;
+    if (!narrowed ||
+        shown >= 25 ||
+        !controller.hasMoreHistory ||
+        controller.historyLoading ||
+        controller.error != null) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(controller.loadMoreHistory());
+    });
   }
 
   void _onSearch(String value) {
@@ -325,7 +354,8 @@ List<String> _shortcutKeys(String shortcut) => shortcut
 
 class _ClipboardRow extends StatelessWidget {
   const _ClipboardRow(
-      {required this.controller,
+      {super.key,
+      required this.controller,
       required this.item,
       required this.onTap,
       required this.onCopy,

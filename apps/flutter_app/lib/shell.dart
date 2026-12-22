@@ -85,21 +85,39 @@ class _AppHomeState extends State<_AppHome> {
               height: 64,
               backgroundColor: c.bg,
               indicatorColor: c.accentSoft,
+              labelTextStyle: WidgetStateProperty.resolveWith((states) =>
+                  ArcadeTokens.textCaption.copyWith(
+                      color: states.contains(WidgetState.selected)
+                          ? c.text
+                          : c.muted,
+                      fontWeight: FontWeight.w500)),
               selectedIndex: _section.index,
               onDestinationSelected: (index) => _select(_Section.values[index]),
               destinations: [
-                const NavigationDestination(
-                    icon: ArcadeIcon('clipboard', size: 20), label: 'History'),
+                // The theme's own selected icon colour is made for a filled
+                // indicator: white, unreadable on the soft one.
+                NavigationDestination(
+                    icon: const ArcadeIcon('clipboard', size: 20),
+                    selectedIcon:
+                        ArcadeIcon('clipboard', size: 20, color: c.accent),
+                    label: 'History'),
                 NavigationDestination(
                   icon: controller.pairings.isEmpty
                       ? const ArcadeIcon('monitor', size: 20)
                       : Badge(
                           label: Text('${controller.pairings.length}'),
                           child: const ArcadeIcon('monitor', size: 20)),
+                  selectedIcon: Badge(
+                      isLabelVisible: controller.pairings.isNotEmpty,
+                      label: Text('${controller.pairings.length}'),
+                      child: ArcadeIcon('monitor', size: 20, color: c.accent)),
                   label: 'Devices',
                 ),
-                const NavigationDestination(
-                    icon: ArcadeIcon('settings', size: 20), label: 'Settings'),
+                NavigationDestination(
+                    icon: const ArcadeIcon('settings', size: 20),
+                    selectedIcon:
+                        ArcadeIcon('settings', size: 20, color: c.accent),
+                    label: 'Settings'),
               ],
             ),
           ),
@@ -216,6 +234,75 @@ class _PageFrame extends StatelessWidget {
       ),
     );
   }
+}
+
+/// [_PageFrame] for a page around one long list: rows are built only while
+/// they are on screen, however long the list is.
+class _ListPageFrame extends StatelessWidget {
+  const _ListPageFrame(
+      {required this.before, required this.rows, required this.after});
+
+  final List<Widget> before;
+
+  /// Keyed, so a row keeps its state when the list above it changes.
+  final List<Widget> rows;
+  final List<Widget> after;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, constraints) {
+          final c = arcadeColors(context);
+          final phone = MediaQuery.sizeOf(context).width < 600;
+          final least = phone ? ArcadeTokens.space16 : 36.0;
+          final centred = (constraints.maxWidth - ArcadeTokens.contentMax) / 2;
+          final side = centred > least ? centred : least;
+          Widget part(List<Widget> children) => SliverToBoxAdapter(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: children));
+          const corner = Radius.circular(ArcadeTokens.radiusMd);
+          return CustomScrollView(slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                  side,
+                  phone ? ArcadeTokens.space20 : ArcadeTokens.space32,
+                  side,
+                  phone ? ArcadeTokens.space32 : 72),
+              sliver: SliverMainAxisGroup(slivers: [
+                part(before),
+                DecoratedSliver(
+                  decoration: BoxDecoration(
+                      color: rows.isEmpty ? null : c.panel,
+                      borderRadius: const BorderRadius.all(corner),
+                      border: rows.isEmpty ? null : Border.all(color: c.line)),
+                  sliver: SliverList.builder(
+                    itemCount: rows.length,
+                    findChildIndexCallback: (key) {
+                      final index = rows.indexWhere((row) => row.key == key);
+                      return index < 0 ? null : index;
+                    },
+                    itemBuilder: (context, index) => ClipRRect(
+                      key: rows[index].key,
+                      borderRadius: BorderRadius.vertical(
+                          top: index == 0 ? corner : Radius.zero,
+                          bottom:
+                              index == rows.length - 1 ? corner : Radius.zero),
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (index > 0)
+                              Divider(height: 1, thickness: 1, color: c.line),
+                            rows[index],
+                          ]),
+                    ),
+                  ),
+                ),
+                part(after),
+              ]),
+            ),
+          ]);
+        },
+      );
 }
 
 /// The space between sections (STANDARD §6).
