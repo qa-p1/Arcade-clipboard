@@ -22,6 +22,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - **The phone's selected tab is readable.** Its icon was white on pale pink in the light theme.
 - **An app that doesn't read its input can't hang a request.** Asking another Arcade app for something now ends at its
   time limit even when that app never reads what Clipboard sends it.
+- **"This clipboard profile is already open"** no longer appears when Clipboard restarts its core while a device is
+  connecting or another program is being started.
 
 ## [1.4.0] - 2026-12-15
 

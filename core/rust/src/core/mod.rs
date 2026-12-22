@@ -346,8 +346,12 @@ impl Core {
         Ok(())
     }
 
-    fn track(&self, task: JoinHandle<()>) {
+    pub(crate) fn track(&self, task: JoinHandle<()>) {
         if let Ok(mut tasks) = self.tasks.lock() {
+            // Nothing new may outlive `shutdown`: a task holds the core, and the core holds the profile lock.
+            if *self.shutdown_tx.borrow() {
+                task.abort();
+            }
             tasks.retain(|existing| !existing.is_finished());
             tasks.push(task);
         }
@@ -692,16 +696,22 @@ impl Core {
                 connection.cancel.send_replace(true);
             }
         }
-        let tasks = self
-            .tasks
-            .lock()
-            .map(|mut tasks| tasks.drain(..).collect::<Vec<_>>())
-            .unwrap_or_default();
-        for task in &tasks {
-            task.abort();
-        }
-        for task in tasks {
-            let _ = task.await;
+        // A task that ends may have started another one just before, so go on until none is left.
+        loop {
+            let tasks = self
+                .tasks
+                .lock()
+                .map(|mut tasks| tasks.drain(..).collect::<Vec<_>>())
+                .unwrap_or_default();
+            if tasks.is_empty() {
+                break;
+            }
+            for task in &tasks {
+                task.abort();
+            }
+            for task in tasks {
+                let _ = task.await;
+            }
         }
         self.touch();
     }

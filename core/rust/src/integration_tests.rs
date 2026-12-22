@@ -144,6 +144,28 @@ async fn pair(owner: &Device, member: &Device) -> String {
     invite
 }
 
+/// A connection accepted while the core shuts down must not keep it, and the profile lock with it, alive.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn work_started_during_shutdown_does_not_keep_the_profile_open() {
+    let Device {
+        core,
+        directory: _directory,
+        ..
+    } = Device::new("Late").await;
+    core.shutdown().await;
+    let held = core.clone();
+    core.track(tokio::spawn(async move {
+        std::future::pending::<()>().await;
+        drop(held);
+    }));
+    let watched = Arc::downgrade(&core);
+    drop(core);
+    wait_until("the late task to end", || async {
+        watched.strong_count() == 0
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn pairing_exact_text_deduplication_and_consumed_invitation() {
     let a = Device::new("Desktop A").await;
